@@ -20,10 +20,13 @@ export function setupPlayer(): Promise<void> {
       // RNTP reads iosCategoryPolicy natively but omits it from PlayerOptions.
       const options: PlayerOptions & { iosCategoryPolicy?: 'longFormAudio' } = {
         autoHandleInterruptions: true,
-        // Android LoadControl needs deep buffering for dropouts (#993).
+        // Android LoadControl needs deep buffering for dropouts (#993), but TV
+        // sticks use a leaner buffer to avoid 32-bit allocator pressure.
         // iOS maps minBuffer to preferredForwardBufferDuration; a nonzero value silences this stream.
         ...(Platform.OS === 'android'
-          ? { minBuffer: 60, maxBuffer: 120, playBuffer: 2, backBuffer: 0 }
+          ? Platform.isTV
+            ? { minBuffer: 15, maxBuffer: 30, playBuffer: 1.5, backBuffer: 0 }
+            : { minBuffer: 60, maxBuffer: 120, playBuffer: 2, backBuffer: 0 }
           : {}),
         // longFormAudio preserves the selected AirPlay route across audio-session changes.
         iosCategoryPolicy: 'longFormAudio',

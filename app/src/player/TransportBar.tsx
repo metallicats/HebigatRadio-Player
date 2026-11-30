@@ -8,7 +8,7 @@ import { SCALE_MAX, type SignalQuality } from '@/hooks/useSignal';
 import type { PlayerStatus } from '@/hooks/usePlayer';
 import { useTheme } from '@/theme/ThemeContext';
 
-export type TvFocusZone = 'power' | 'mute' | 'tabs' | 'panel';
+export type TvFocusZone = 'power' | 'mute' | 'tabs' | 'panel' | 'station';
 
 export interface TransportBarProps {
   tunedIn: boolean;
@@ -64,8 +64,10 @@ export default function TransportBar({
   const [powerFocused, setPowerFocused] = useState(false);
   const [muteFocused, setMuteFocused] = useState(false);
 
-  const isPowerHighlighted = powerFocused || tvFocus === 'power';
-  const isMuteHighlighted = muteFocused || tvFocus === 'mute';
+  // When tvFocus is managed by PlayerScreen, use it exclusively so native Android
+  // initial focus never leaves the Power button permanently highlighted.
+  const isPowerHighlighted = tvFocus != null ? tvFocus === 'power' : powerFocused;
+  const isMuteHighlighted = tvFocus != null ? tvFocus === 'mute' : muteFocused;
 
   const gripPct =
     latencyMs != null
@@ -93,32 +95,39 @@ export default function TransportBar({
   };
 
   const powerColor = offline ? colors.muted : tunedIn || isPowerHighlighted ? colors.accent : colors.ink;
-  const tvButtonProps = Platform.OS === 'android' ? ({ hasTVPreferredFocus: true } as Record<string, unknown>) : {};
 
   return (
     <View style={{ marginHorizontal: 16, marginBottom: insets.bottom + 12 }}>
       <View style={{ borderWidth: 1, borderColor: `${colors.ink}59`, overflow: 'hidden' }}>
-        <BlurView
-          intensity={mode === 'light' ? 40 : 26}
-          tint={mode === 'light' ? 'light' : 'dark'}
-          blurMethod="dimezisBlurView"
-          style={StyleSheet.absoluteFill}
-        />
+        {Platform.OS === 'ios' ? (
+          <BlurView
+            intensity={mode === 'light' ? 40 : 26}
+            tint={mode === 'light' ? 'light' : 'dark'}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <View
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.22)' : `${colors.ink}12` },
+            {
+              backgroundColor:
+                Platform.OS === 'android'
+                  ? mode === 'light'
+                    ? 'rgba(245,245,247,0.94)'
+                    : `${colors.bg}eb`
+                  : mode === 'light'
+                    ? 'rgba(255,255,255,0.22)'
+                    : `${colors.ink}12`,
+            },
           ]}
         />
         <View className="flex-row">
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: 11, paddingVertical: 13 }}>
             <Pressable
-              {...tvButtonProps}
               onPress={handleTune}
               onFocus={() => setPowerFocused(true)}
               onBlur={() => setPowerFocused(false)}
-              focusable
               disabled={offline}
               accessibilityRole="button"
               accessibilityLabel={offline ? 'Stream offline' : tunedIn ? 'Tune out' : 'Tune in'}
@@ -132,7 +141,7 @@ export default function TransportBar({
                 borderColor: powerColor,
                 backgroundColor: isPowerHighlighted ? `${colors.accent}2e` : 'transparent',
                 flexDirection: 'row',
-                 gap: 8,
+                gap: 8,
                 alignItems: 'center',
                 justifyContent: 'center',
                 opacity: offline ? 0.4 : 1,
@@ -232,16 +241,16 @@ export default function TransportBar({
               onPress={handleMute}
               onFocus={() => setMuteFocused(true)}
               onBlur={() => setMuteFocused(false)}
-              focusable
               accessibilityRole="button"
               accessibilityLabel={muted ? 'Unmute' : 'Mute'}
               accessibilityState={{ selected: muted }}
               style={{
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
+                borderRadius: isMuteHighlighted ? 6 : 0,
                 borderWidth: isMuteHighlighted ? 2.5 : 1,
                 borderColor: muted || isMuteHighlighted ? colors.accent : colors.muted,
-                backgroundColor: muted || isMuteHighlighted ? `${colors.accent}24` : 'transparent',
+                backgroundColor: muted || isMuteHighlighted ? `${colors.accent}2e` : 'transparent',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}

@@ -1,14 +1,14 @@
 // RNTP exposes no analyser, so these values are simulated rather than measured.
 // Pause when hidden or backgrounded; accumulated time preserves motion on resume.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppActive } from '@/hooks/useAppActive';
 
 // Low-resolution random curve interpolated across all bins, so neighbouring
 // bars move together instead of flickering independently.
 const CONTROL_POINTS = 18;
 
-const IDLE_TICK_MS = 150;
+const IDLE_TICK_MS = 180;
 
 export function useSpectrum(bins = 120, active = true, speed = 50, visible = true): number[] {
   const [arr, setArr] = useState<number[]>(() => Array(bins).fill(0.06));
@@ -25,6 +25,38 @@ export function useSpectrum(bins = 120, active = true, speed = 50, visible = tru
   const beatPeriodRef = useRef(480); // ms/beat (~125 BPM), drifts slowly
   const activeRef = useRef(active);
 
+  // Precompute static per-bin spectral envelope & interpolation weights once
+  // so the frame timer does zero Math.pow / Math.exp per bar.
+  const lut = useMemo(() => {
+    const shape = new Float32Array(bins);
+    const beatWeight = new Float32Array(bins);
+    const c0Arr = new Uint8Array(bins);
+    const c1Arr = new Uint8Array(bins);
+    const fracArr = new Float32Array(bins);
+    const highMask = new Uint8Array(bins);
+    const lastBin = Math.max(1, bins - 1);
+    for (let i = 0; i < bins; i++) {
+      const f = i / lastBin;
+      const bass = Math.pow(1 - f, 1.35);
+      const presence = 0.35 * Math.exp(-Math.pow((f - 0.32) / 0.18, 2));
+      shape[i] = 0.12 + bass * 0.9 + presence;
+      beatWeight[i] = (0.85 * (1 - f) + 0.15) * shape[i];
+      const cp = f * (CONTROL_POINTS - 1);
+      const c0 = Math.floor(cp);
+      c0Arr[i] = c0;
+      c1Arr[i] = Math.min(CONTROL_POINTS - 1, c0 + 1);
+      fracArr[i] = cp - c0;
+      highMask[i] = f > 0.55 ? 1 : 0;
+    }
+    return { shape, beatWeight, c0Arr, c1Arr, fracArr, highMask };
+  }, [bins]);
+
+  useEffect(() => {
+    if (valuesRef.current.length !== bins) {
+      valuesRef.current = Array(bins).fill(0.06);
+    }
+  }, [bins]);
+
   useEffect(() => {
     activeRef.current = active;
   }, [active]);
@@ -32,6 +64,7 @@ export function useSpectrum(bins = 120, active = true, speed = 50, visible = tru
   useEffect(() => {
     if (!running) return;
     const dt = active ? speed : Math.max(speed, IDLE_TICK_MS);
+    const { shape, beatWeight, c0Arr, c1Arr, fracArr, highMask } = lut;
     const id = setInterval(() => {
       const on = activeRef.current;
       tRef.current += dt;
@@ -64,29 +97,15 @@ export function useSpectrum(bins = 120, active = true, speed = 50, visible = tru
       }
 
       const next = valuesRef.current;
-      const lastBin = bins - 1;
+      const tDiv90 = t / 90;
       for (let i = 0; i < bins; i++) {
-        const f = lastBin > 0 ? i / lastBin : 0; // 0 (bass) .. 1 (treble)
+        const frac = fracArr[i];
+        const noise = ctrl[c0Arr[i]] * (1 - frac) + ctrl[c1Arr[i]] * frac;
+        const shimmer = highMask[i] ? 0.22 * (0.5 + 0.5 * Math.sin(tDiv90 + i)) : 0;
 
-        // Spectral envelope: bass-heavy, a lower-mid presence bump, treble
-        // rolloff.
-        const bass = Math.pow(1 - f, 1.35);
-        const presence = 0.35 * Math.exp(-Math.pow((f - 0.32) / 0.18, 2));
-        const shape = 0.12 + bass * 0.9 + presence;
-
-        // Correlated noise sampled from the control curve.
-        const cp = f * (CONTROL_POINTS - 1);
-        const c0 = Math.floor(cp);
-        const c1 = Math.min(CONTROL_POINTS - 1, c0 + 1);
-        const frac = cp - c0;
-        const noise = ctrl[c0] * (1 - frac) + ctrl[c1] * frac;
-
-        // The kick lifts mostly the low end; the highs shimmer on their own.
-        const beatGain = beat * (0.85 * (1 - f) + 0.15);
-        const shimmer = f > 0.55 ? 0.22 * (0.5 + 0.5 * Math.sin(t / 90 + i)) : 0;
-
-        let target = shape * energy * (0.45 + 0.55 * noise) + beatGain * shape + shimmer * energy;
-        target = Math.max(0, Math.min(1, target));
+        let target = shape[i] * energy * (0.45 + 0.55 * noise) + beat * beatWeight[i] + shimmer * energy;
+        if (target < 0) target = 0;
+        else if (target > 1) target = 1;
 
         // Asymmetric smoothing: fast attack, slow release.
         const v = next[i];
@@ -96,7 +115,7 @@ export function useSpectrum(bins = 120, active = true, speed = 50, visible = tru
       setArr(next.slice());
     }, dt);
     return () => clearInterval(id);
-  }, [bins, speed, active, running]);
+  }, [bins, speed, active, running, lut]);
 
   return arr;
 }

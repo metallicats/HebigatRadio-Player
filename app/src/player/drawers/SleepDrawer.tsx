@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { fmtTime } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeContext';
 
-const OPTIONS_MIN = [15, 30, 45, 60, 90];
+export const SLEEP_OPTIONS_MIN = [15, 30, 45, 60, 90];
 
 export interface SleepDrawerProps {
   active: boolean;
@@ -12,9 +12,17 @@ export interface SleepDrawerProps {
   remainingSec: number | null;
   onStart: (minutes: number) => void;
   onCancel: () => void;
+  tvFocusIndex?: number | null;
 }
 
-export default function SleepDrawer({ active, armedMinutes, remainingSec, onStart, onCancel }: SleepDrawerProps) {
+export default function SleepDrawer({
+  active,
+  armedMinutes,
+  remainingSec,
+  onStart,
+  onCancel,
+  tvFocusIndex = null,
+}: SleepDrawerProps) {
   const { colors } = useTheme();
 
   return (
@@ -49,8 +57,9 @@ export default function SleepDrawer({ active, armedMinutes, remainingSec, onStar
             accessibilityRole="button"
             accessibilityLabel="Cancel sleep timer"
             style={{
-              borderWidth: 1,
-              borderColor: colors.softBorder,
+              borderWidth: tvFocusIndex === SLEEP_OPTIONS_MIN.length ? 2 : 1,
+              borderColor: tvFocusIndex === SLEEP_OPTIONS_MIN.length ? colors.accent : colors.softBorder,
+              backgroundColor: tvFocusIndex === SLEEP_OPTIONS_MIN.length ? `${colors.accent}24` : 'transparent',
               paddingHorizontal: 12,
               paddingVertical: 7,
             }}
@@ -67,8 +76,9 @@ export default function SleepDrawer({ active, armedMinutes, remainingSec, onStar
         </Text>
       )}
 
-      {OPTIONS_MIN.map((min) => {
+      {SLEEP_OPTIONS_MIN.map((min, idx) => {
         const selected = active && armedMinutes === min;
+        const tvFocused = tvFocusIndex === idx;
         return (
           <Pressable
             key={min}
@@ -80,7 +90,14 @@ export default function SleepDrawer({ active, armedMinutes, remainingSec, onStar
             accessibilityLabel={`Sleep in ${min} minutes`}
             accessibilityState={{ selected }}
             className="flex-row items-center justify-between"
-            style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.softBorder }}
+            style={{
+              paddingVertical: 14,
+              paddingHorizontal: tvFocused ? 12 : 4,
+              borderWidth: tvFocused ? 2 : 0,
+              borderBottomWidth: tvFocused ? 2 : 1,
+              borderColor: tvFocused ? colors.accent : colors.softBorder,
+              backgroundColor: tvFocused ? `${colors.accent}24` : 'transparent',
+            }}
           >
             <Text className="font-body-medium text-ink" style={{ fontSize: 15 }}>
               {min} minutes

@@ -19,6 +19,8 @@ export interface TopBarProps {
   panelActive: boolean;
   /** Highlight the Back Panel button when focused via TV remote. */
   tvFocusedPanel?: boolean;
+  /** Highlight the Station switcher when focused via TV remote. */
+  tvFocusedStation?: boolean;
 }
 
 export default function TopBar({
@@ -30,6 +32,7 @@ export default function TopBar({
   onOpenPanel,
   panelActive,
   tvFocusedPanel,
+  tvFocusedStation,
 }: TopBarProps) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -48,7 +51,16 @@ export default function TopBar({
           accessibilityRole="button"
           accessibilityLabel="Switch station"
           className="flex-row items-center"
-          style={{ gap: 8, flex: 1 }}
+          style={[
+            { gap: 8, flex: 1, paddingVertical: 3, paddingHorizontal: 6, borderRadius: 6 },
+            tvFocusedStation
+              ? {
+                  borderWidth: 2,
+                  borderColor: colors.accent,
+                  backgroundColor: `${colors.accent}24`,
+                }
+              : null,
+          ]}
         >
           <DiscMark size={18} spinning={tunedIn} />
           <Text className="font-mono text-ink" style={{ fontSize: 12, letterSpacing: 2 }} numberOfLines={1}>
@@ -76,11 +88,15 @@ export default function TopBar({
             style={
               tvFocusedPanel
                 ? {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
                     borderWidth: 2,
                     borderColor: colors.accent,
                     borderRadius: 6,
-                    padding: 4,
-                    backgroundColor: `${colors.accent}24`,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    backgroundColor: `${colors.accent}2e`,
                   }
                 : { padding: 4 }
             }
@@ -101,6 +117,11 @@ export default function TopBar({
                 />
               ) : null}
             </View>
+            {tvFocusedPanel ? (
+              <Text className="font-mono" style={{ fontSize: 9, fontWeight: '700', color: colors.accent, letterSpacing: 1 }}>
+                MENU (OK)
+              </Text>
+            ) : null}
           </Pressable>
         </View>
       </View>

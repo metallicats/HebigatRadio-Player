@@ -9,9 +9,10 @@ export interface FormatDrawerProps {
   /** The listener's raw pick (what reads as selected). */
   selected: StreamFormat;
   onSelect: (format: StreamFormat) => void;
+  tvFocusIndex?: number | null;
 }
 
-export default function FormatDrawer({ options, selected, onSelect }: FormatDrawerProps) {
+export default function FormatDrawer({ options, selected, onSelect, tvFocusIndex = null }: FormatDrawerProps) {
   const { colors } = useTheme();
 
   return (
@@ -22,8 +23,9 @@ export default function FormatDrawer({ options, selected, onSelect }: FormatDraw
         data. Switching retunes in place.
       </Text>
 
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const isSelected = opt.format === selected;
+        const tvFocused = tvFocusIndex === idx;
         return (
           <Pressable
             key={opt.format}
@@ -35,7 +37,14 @@ export default function FormatDrawer({ options, selected, onSelect }: FormatDraw
             accessibilityLabel={`Stream as ${opt.label}`}
             accessibilityState={{ selected: isSelected }}
             className="flex-row items-center justify-between"
-            style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.softBorder }}
+            style={{
+              paddingVertical: 14,
+              paddingHorizontal: tvFocused ? 12 : 4,
+              borderWidth: tvFocused ? 2 : 0,
+              borderBottomWidth: tvFocused ? 2 : 1,
+              borderColor: tvFocused ? colors.accent : colors.softBorder,
+              backgroundColor: tvFocused ? `${colors.accent}24` : 'transparent',
+            }}
           >
             <View className="flex-row items-baseline" style={{ gap: 10 }}>
               <Text className="font-body-medium text-ink" style={{ fontSize: 15 }}>

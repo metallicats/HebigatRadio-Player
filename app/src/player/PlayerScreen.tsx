@@ -73,7 +73,7 @@ import FormatDrawer from './drawers/FormatDrawer';
 import LyricsDrawer from './drawers/LyricsDrawer';
 import RequestDrawer from './drawers/RequestDrawer';
 import ScheduleDrawer from './drawers/ScheduleDrawer';
-import SleepDrawer from './drawers/SleepDrawer';
+import SleepDrawer, { SLEEP_OPTIONS_MIN } from './drawers/SleepDrawer';
 import ThemesDrawer from './drawers/ThemesDrawer';
 import TimelineDrawer from './drawers/TimelineDrawer';
 
@@ -204,7 +204,7 @@ export default function PlayerScreen() {
     rememberStationPassword,
     forgetStationPassword,
   } = useStation();
-  const { colors, mode, themes, activeId } = useTheme();
+  const { colors, mode, themes, activeId, setOverride } = useTheme();
 
   const { isConnected } = useConnectivity();
   const appActive = useAppActive();
@@ -420,9 +420,16 @@ export default function PlayerScreen() {
   // Share one sheet to avoid competing dismissal callbacks.
   const [activeSheet, setActiveSheet] = useState<SheetId | null>(null);
   const activeSheetRef = useRef<SheetId | null>(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const sheetIndexRef = useRef(0);
   useEffect(() => {
     activeSheetRef.current = activeSheet;
+    sheetIndexRef.current = 0;
+    setSheetIndex(0);
   }, [activeSheet]);
+  useEffect(() => {
+    sheetIndexRef.current = sheetIndex;
+  }, [sheetIndex]);
 
   // Default TV remote focus to the Power button ('power') so pressing OK/Select
   // immediately starts or stops the stream on Google TV and Amazon Fire TV Stick.
@@ -438,6 +445,22 @@ export default function PlayerScreen() {
       setTvFocus('power');
     }
   }, [windowWidth, windowHeight, tvFocus]);
+
+  const openLyrics = useCallback(() => setActiveSheet('lyrics'), []);
+  const stageLyrics = useMemo(
+    () => (lyricsOn ? { shown: lyricsPref.shown, onOpen: openLyrics } : null),
+    [lyricsOn, lyricsPref.shown, openLyrics],
+  );
+  // The operator switching lyrics off takes their settings with them.
+  useEffect(() => {
+    if (!lyricsOn) setActiveSheet((open) => (open === 'lyrics' ? null : open));
+  }, [lyricsOn]);
+  const themeName = useMemo(
+    () => themes.find((t) => t.id === activeId)?.name ?? null,
+    [themes, activeId],
+  );
+  const streamFormatLabel =
+    streamFormat.options.length > 1 ? formatLabel(streamFormat.format) : null;
 
   // Amazon Fire TV Stick / Google TV Remote Key Handler
   useEffect(() => {
@@ -457,68 +480,164 @@ export default function PlayerScreen() {
         setActiveSheet((cur) => (cur ? null : 'panel'));
         return;
       }
-      // When no sheet is open, navigate between Power, Mute, Page Tabs, and Back Panel
-      if (!activeSheetRef.current) {
-        const curZone = tvFocusRef.current;
-        if (key === 'SELECT') {
-          if (curZone === 'mute') {
-            toggleMute();
-          } else if (curZone === 'panel') {
+
+      const openSheet = activeSheetRef.current;
+      if (openSheet) {
+        const idx = sheetIndexRef.current;
+        if (openSheet === 'panel') {
+          const actions: (() => void)[] = [
+            () => {
+              dlna.startScan();
+              setActiveSheet('dlna');
+            },
+            () => setActiveSheet('sleep'),
+            ...(streamFormatLabel != null ? [() => setActiveSheet('format')] : []),
+            () => setActiveSheet('themes'),
+            () => setActiveSheet('about'),
+            () => setActiveSheet('licenses'),
+          ];
+          if (key === 'DOWN') {
+            setSheetIndex(Math.min(actions.length - 1, idx + 1));
+          } else if (key === 'UP') {
+            setSheetIndex(Math.max(0, idx - 1));
+          } else if (key === 'SELECT') {
+            actions[idx]?.();
+          } else if (key === 'LEFT') {
+            setActiveSheet(null);
+          }
+        } else if (openSheet === 'format') {
+          const opts = streamFormat.options;
+          if (key === 'DOWN') {
+            setSheetIndex(Math.min(opts.length - 1, idx + 1));
+          } else if (key === 'UP') {
+            setSheetIndex(Math.max(0, idx - 1));
+          } else if (key === 'SELECT') {
+            const pick = opts[idx];
+            if (pick) streamFormat.setFormat(pick.format);
             setActiveSheet('panel');
-          } else if (curZone === 'tabs' && activeRef.current !== HOME_INDEX) {
-            goHome();
-            setTvFocus('power');
-          } else {
+          } else if (key === 'LEFT') {
+            setActiveSheet('panel');
+          }
+        } else if (openSheet === 'sleep') {
+          const maxIdx = sleep.active ? SLEEP_OPTIONS_MIN.length : SLEEP_OPTIONS_MIN.length - 1;
+          if (key === 'DOWN') {
+            setSheetIndex(Math.min(maxIdx, idx + 1));
+          } else if (key === 'UP') {
+            setSheetIndex(Math.max(0, idx - 1));
+          } else if (key === 'SELECT') {
+            if (idx === SLEEP_OPTIONS_MIN.length && sleep.active) {
+              sleep.cancel();
+            } else {
+              const mins = SLEEP_OPTIONS_MIN[idx];
+              if (mins) sleep.start(mins);
+            }
+            setActiveSheet('panel');
+          } else if (key === 'LEFT') {
+            setActiveSheet('panel');
+          }
+        } else if (openSheet === 'themes') {
+          const total = themes.length + 1; // 0 = Follow station, 1..N = themes
+          if (key === 'DOWN' || key === 'RIGHT') {
+            setSheetIndex(Math.min(total - 1, idx + 1));
+          } else if (key === 'UP' || key === 'LEFT') {
+            if (idx === 0 && key === 'LEFT') {
+              setActiveSheet('panel');
+            } else {
+              setSheetIndex(Math.max(0, idx - 1));
+            }
+          } else if (key === 'SELECT') {
+            if (idx === 0) {
+              setOverride(null);
+            } else {
+              const picked = themes[idx - 1];
+              if (picked) setOverride(picked.id);
+            }
+            setActiveSheet('panel');
+          }
+        } else if (openSheet === 'lyrics') {
+          if (key === 'SELECT') {
+            lyricsPref.toggle();
+          } else if (key === 'LEFT') {
+            setActiveSheet(null);
+          }
+        } else {
+          // 'about', 'licenses', 'dlna'
+          if (key === 'LEFT' || key === 'SELECT') {
+            setActiveSheet('panel');
+          }
+        }
+        return;
+      }
+
+      // When no sheet is open, navigate between Power, Mute, Page Tabs, Back Panel, and Station Switcher
+      const curZone = tvFocusRef.current;
+      if (key === 'SELECT') {
+        if (curZone === 'mute') {
+          toggleMute();
+        } else if (curZone === 'panel') {
+          setActiveSheet('panel');
+        } else if (curZone === 'station') {
+          router.push('/stations');
+        } else if (curZone === 'tabs') {
+          if (activeRef.current === HOME_INDEX) {
             setTvFocus('power');
             debouncedTune();
-          }
-        } else if (key === 'DOWN') {
-          if (curZone === 'panel') {
-            setTvFocus('tabs');
           } else {
             setTvFocus('power');
           }
-        } else if (key === 'UP') {
-          if (curZone === 'power' || curZone === 'mute') {
-            setTvFocus('tabs');
-          } else if (curZone === 'tabs') {
-            setTvFocus('panel');
-          }
-        } else if (key === 'LEFT') {
-          if (curZone === 'mute') {
-            setTvFocus('power');
-          } else {
-            const next = Math.max(0, activeRef.current - 1);
-            if (next !== activeRef.current) goToPage(next);
-          }
-        } else if (key === 'RIGHT') {
-          if (curZone === 'power') {
-            setTvFocus('mute');
-          } else {
-            const next = Math.min(PAGES.length - 1, activeRef.current + 1);
-            if (next !== activeRef.current) goToPage(next);
-          }
+        } else {
+          setTvFocus('power');
+          debouncedTune();
+        }
+      } else if (key === 'DOWN') {
+        if (curZone === 'panel' || curZone === 'station') {
+          setTvFocus('tabs');
+        } else {
+          setTvFocus('power');
+        }
+      } else if (key === 'UP') {
+        if (curZone === 'power' || curZone === 'mute') {
+          setTvFocus('tabs');
+        } else if (curZone === 'tabs') {
+          setTvFocus('panel');
+        }
+      } else if (key === 'LEFT') {
+        if (curZone === 'mute') {
+          setTvFocus('power');
+        } else if (curZone === 'panel') {
+          setTvFocus('station');
+        } else {
+          const next = Math.max(0, activeRef.current - 1);
+          if (next !== activeRef.current) goToPage(next);
+        }
+      } else if (key === 'RIGHT') {
+        if (curZone === 'power') {
+          setTvFocus('mute');
+        } else if (curZone === 'station') {
+          setTvFocus('panel');
+        } else if (curZone === 'panel') {
+          setActiveSheet('panel');
+        } else {
+          const next = Math.min(PAGES.length - 1, activeRef.current + 1);
+          if (next !== activeRef.current) goToPage(next);
         }
       }
     });
     return () => sub.remove();
-  }, [debouncedTune, stop, toggleMute, goToPage, goHome]);
-
-  const openLyrics = useCallback(() => setActiveSheet('lyrics'), []);
-  const stageLyrics = useMemo(
-    () => (lyricsOn ? { shown: lyricsPref.shown, onOpen: openLyrics } : null),
-    [lyricsOn, lyricsPref.shown, openLyrics],
-  );
-  // The operator switching lyrics off takes their settings with them.
-  useEffect(() => {
-    if (!lyricsOn) setActiveSheet((open) => (open === 'lyrics' ? null : open));
-  }, [lyricsOn]);
-  const themeName = useMemo(
-    () => themes.find((t) => t.id === activeId)?.name ?? null,
-    [themes, activeId],
-  );
-  const streamFormatLabel =
-    streamFormat.options.length > 1 ? formatLabel(streamFormat.format) : null;
+  }, [
+    debouncedTune,
+    stop,
+    toggleMute,
+    goToPage,
+    goHome,
+    dlna,
+    streamFormatLabel,
+    streamFormat,
+    sleep,
+    themes,
+    setOverride,
+    lyricsPref,
+  ]);
 
   // Pad pages by measured overlay heights so content can scroll clear of both.
   const [barInset, setBarInset] = useState(120);
@@ -546,7 +665,14 @@ export default function PlayerScreen() {
     if (pagerW > 0) scrollX.setValue(HOME_INDEX * pagerW);
   }, [hideFace, pagerW, scrollX]);
 
-  const glassFilm = mode === 'light' ? 'rgba(255,255,255,0.22)' : `${colors.ink}12`;
+  const glassFilm =
+    Platform.OS === 'android'
+      ? mode === 'light'
+        ? 'rgba(245,245,247,0.94)'
+        : `${colors.bg}eb`
+      : mode === 'light'
+        ? 'rgba(255,255,255,0.22)'
+        : `${colors.ink}12`;
 
   const tint = coverColors.vibrant;
   const gateStationName = stationName || savedStationName;
@@ -662,12 +788,13 @@ export default function PlayerScreen() {
         </View>
 
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }} onLayout={onHeaderLayout}>
-          <BlurView
-            intensity={mode === 'light' ? 40 : 26}
-            tint={mode === 'light' ? 'light' : 'dark'}
-            blurMethod="dimezisBlurView"
-            style={StyleSheet.absoluteFill}
-          />
+          {Platform.OS === 'ios' ? (
+            <BlurView
+              intensity={mode === 'light' ? 40 : 26}
+              tint={mode === 'light' ? 'light' : 'dark'}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: glassFilm }]} />
           <TopBar
             tunedIn={tunedIn}
@@ -678,6 +805,7 @@ export default function PlayerScreen() {
             onOpenPanel={() => setActiveSheet('panel')}
             panelActive={sleep.active || cast.connected || dlna.connected}
             tvFocusedPanel={tvFocus === 'panel'}
+            tvFocusedStation={tvFocus === 'station'}
           />
           <FreqBand
             pages={PAGES}
@@ -746,6 +874,7 @@ export default function PlayerScreen() {
             onOpenFormat={() => setActiveSheet('format')}
             onOpenAbout={() => setActiveSheet('about')}
             onOpenLicenses={() => setActiveSheet('licenses')}
+            tvFocusIndex={tvFocus ? sheetIndex : null}
           />
         ) : null}
         {activeSheet === 'sleep' ? (
@@ -755,6 +884,7 @@ export default function PlayerScreen() {
             remainingSec={sleep.remainingSec}
             onStart={sleep.start}
             onCancel={sleep.cancel}
+            tvFocusIndex={tvFocus ? sheetIndex : null}
           />
         ) : null}
         {activeSheet === 'format' ? (
@@ -762,9 +892,10 @@ export default function PlayerScreen() {
             options={streamFormat.options}
             selected={streamFormat.format}
             onSelect={streamFormat.setFormat}
+            tvFocusIndex={tvFocus ? sheetIndex : null}
           />
         ) : null}
-        {activeSheet === 'themes' ? <ThemesDrawer /> : null}
+        {activeSheet === 'themes' ? <ThemesDrawer tvFocusIndex={tvFocus ? sheetIndex : null} /> : null}
         {activeSheet === 'lyrics' ? (
           <LyricsDrawer
             shown={lyricsPref.shown}

@@ -116,7 +116,6 @@ function withTvManifest(config) {
             action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
             category: [
               { $: { 'android:name': 'android.intent.category.LAUNCHER' } },
-              { $: { 'android:name': 'android.intent.category.LEANBACK_LAUNCHER' } },
             ],
           },
           {
@@ -201,33 +200,38 @@ function withTvKeyEvents(config) {
     if (!contents.includes('HebigatTvKey')) {
       const keyHandler = `
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-      val actionName = when (event.keyCode) {
-        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "PLAY_PAUSE"
-        KeyEvent.KEYCODE_MEDIA_PLAY -> "PLAY"
-        KeyEvent.KEYCODE_MEDIA_PAUSE -> "PAUSE"
-        KeyEvent.KEYCODE_MEDIA_STOP -> "STOP"
-        KeyEvent.KEYCODE_DPAD_CENTER,
-        KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_NUMPAD_ENTER,
-        KeyEvent.KEYCODE_SPACE,
-        KeyEvent.KEYCODE_BUTTON_A -> "SELECT"
-        KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
-        KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
-        KeyEvent.KEYCODE_DPAD_UP -> "UP"
-        KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
-        KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> "MENU"
-        else -> null
-      }
-      if (actionName != null) {
+    val actionName = when (event.keyCode) {
+      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "PLAY_PAUSE"
+      KeyEvent.KEYCODE_MEDIA_PLAY -> "PLAY"
+      KeyEvent.KEYCODE_MEDIA_PAUSE -> "PAUSE"
+      KeyEvent.KEYCODE_MEDIA_STOP -> "STOP"
+      KeyEvent.KEYCODE_DPAD_CENTER,
+      KeyEvent.KEYCODE_ENTER,
+      KeyEvent.KEYCODE_NUMPAD_ENTER,
+      KeyEvent.KEYCODE_SPACE,
+      KeyEvent.KEYCODE_BUTTON_A -> "SELECT"
+      KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
+      KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
+      KeyEvent.KEYCODE_DPAD_UP -> "UP"
+      KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
+      KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> "MENU"
+      else -> null
+    }
+    if (actionName != null && currentFocus !is android.widget.EditText) {
+      if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
         try {
-          (application as? ReactApplication)
-            ?.reactHost
-            ?.currentReactContext
+          val app = application as? ReactApplication
+          val ctx = app?.reactHost?.currentReactContext
+            ?: runCatching {
+              @Suppress("DEPRECATION")
+              app?.reactNativeHost?.reactInstanceManager?.currentReactContext
+            }.getOrNull()
+          ctx
             ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
             ?.emit("HebigatTvKey", actionName)
         } catch (_: Throwable) {}
       }
+      return true
     }
     return super.dispatchKeyEvent(event)
   }

@@ -253,6 +253,7 @@ export function usePlayer(
       return;
     }
     if (!apiRef.current) return;
+    tunedInRef.current = true;
     setTunedIn(true);
     setStatus('connecting');
     recoveryRef.current?.tuneIn();

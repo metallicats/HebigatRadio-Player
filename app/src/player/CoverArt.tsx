@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, View } from 'react-native';
+import { Animated, Easing, Platform, Pressable, View } from 'react-native';
 import { useAppActive } from '@/hooks/useAppActive';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -87,7 +87,7 @@ export default function CoverArt({ uri, headers, live, burst = false, size = 160
   const [tick] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (!live || !appActive) return;
+    if (!live || !appActive || Platform.isTV) return;
     const s = Animated.loop(Animated.timing(scan, { toValue: 1, duration: 5500, easing: Easing.linear, useNativeDriver: true }));
     s.start();
     const loops = ripples.map((r, i) =>
@@ -108,6 +108,7 @@ export default function CoverArt({ uri, headers, live, burst = false, size = 160
   }, [live, appActive, scan, ripples]);
 
   useEffect(() => {
+    if (Platform.isTV) return;
     Animated.timing(tick, { toValue: burst ? 1 : 0, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [burst, tick]);
 
@@ -115,7 +116,7 @@ export default function CoverArt({ uri, headers, live, burst = false, size = 160
 
   const body = (
     <View style={{ width: size, height: size }}>
-      {live
+      {live && !Platform.isTV
         ? ripples.map((r, i) => (
             <Animated.View
               key={i}
@@ -138,8 +139,8 @@ export default function CoverArt({ uri, headers, live, burst = false, size = 160
 
       <View style={{ width: size, height: size, borderWidth: 1, borderColor: colors.muted, backgroundColor: colors.field, overflow: 'hidden' }}>
         <Image source={{ uri, headers }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={280} />
-        {burst ? <CoverGlitch uri={uri} headers={headers} size={size} accent={colors.accent} /> : null}
-        {live ? (
+        {burst && !Platform.isTV ? <CoverGlitch uri={uri} headers={headers} size={size} accent={colors.accent} /> : null}
+        {live && !Platform.isTV ? (
           <Animated.View
             pointerEvents="none"
             style={{

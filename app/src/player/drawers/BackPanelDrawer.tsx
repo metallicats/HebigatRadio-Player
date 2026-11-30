@@ -26,6 +26,8 @@ export interface BackPanelDrawerProps {
   onOpenFormat: () => void;
   onOpenAbout: () => void;
   onOpenLicenses?: () => void;
+  /** Active TV remote highlight row index (0..N-1). */
+  tvFocusIndex?: number | null;
 }
 
 export default function BackPanelDrawer({
@@ -43,8 +45,16 @@ export default function BackPanelDrawer({
   onOpenFormat,
   onOpenAbout,
   onOpenLicenses,
+  tvFocusIndex = null,
 }: BackPanelDrawerProps) {
   const { colors } = useTheme();
+  let rowIdx = 0;
+  const idxDlna = rowIdx++;
+  const idxSleep = rowIdx++;
+  const idxFormat = formatLabel != null ? rowIdx++ : -1;
+  const idxThemes = rowIdx++;
+  const idxAbout = rowIdx++;
+  const idxLicenses = onOpenLicenses ? rowIdx++ : -1;
 
   return (
     <View>
@@ -75,19 +85,21 @@ export default function BackPanelDrawer({
             label="DLNA"
             sub={dlnaDeviceName ? `→ ${dlnaDeviceName}` : 'Denon · UPnP'}
             active={!!dlnaConnected}
+            tvFocused={tvFocusIndex === idxDlna}
             onPress={onOpenDlna}
           >
-            <Radio size={22} color={dlnaConnected ? colors.accent : colors.ink} />
+            <Radio size={22} color={dlnaConnected || tvFocusIndex === idxDlna ? colors.accent : colors.ink} />
           </Socket>
         </View>
       </View>
 
       <SectionLabel text="TIMER" />
       <PanelRow
-        icon={<MoonStar size={18} color={sleepActive ? colors.accent : colors.muted} />}
+        icon={<MoonStar size={18} color={sleepActive || tvFocusIndex === idxSleep ? colors.accent : colors.muted} />}
         title="Sleep timer"
         value={sleepActive ? `${fmtTime(sleepRemainingSec)} left` : 'Off'}
         valueAccent={sleepActive}
+        tvFocused={tvFocusIndex === idxSleep}
         onPress={onOpenSleep}
       />
 
@@ -96,9 +108,10 @@ export default function BackPanelDrawer({
           <View style={{ height: 14 }} />
           <SectionLabel text="SIGNAL" />
           <PanelRow
-            icon={<AudioLines size={18} color={colors.muted} />}
+            icon={<AudioLines size={18} color={tvFocusIndex === idxFormat ? colors.accent : colors.muted} />}
             title="Stream format"
             value={formatLabel}
+            tvFocused={tvFocusIndex === idxFormat}
             onPress={onOpenFormat}
           />
         </>
@@ -108,9 +121,10 @@ export default function BackPanelDrawer({
 
       <SectionLabel text="FASCIA" />
       <PanelRow
-        icon={<Palette size={18} color={colors.muted} />}
+        icon={<Palette size={18} color={tvFocusIndex === idxThemes ? colors.accent : colors.muted} />}
         title="Theme"
         value={themeName ?? 'Station default'}
+        tvFocused={tvFocusIndex === idxThemes}
         onPress={onOpenThemes}
       />
 
@@ -118,16 +132,18 @@ export default function BackPanelDrawer({
 
       <SectionLabel text="ABOUT" />
       <PanelRow
-        icon={<Info size={18} color={colors.muted} />}
+        icon={<Info size={18} color={tvFocusIndex === idxAbout ? colors.accent : colors.muted} />}
         title="Hebigat Radio"
         value="Station & Info"
+        tvFocused={tvFocusIndex === idxAbout}
         onPress={onOpenAbout}
       />
       {onOpenLicenses ? (
         <PanelRow
-          icon={<FileText size={18} color={colors.muted} />}
+          icon={<FileText size={18} color={tvFocusIndex === idxLicenses ? colors.accent : colors.muted} />}
           title="Open Source Licenses"
           value="MIT License"
+          tvFocused={tvFocusIndex === idxLicenses}
           onPress={onOpenLicenses}
         />
       ) : null}
@@ -155,12 +171,14 @@ function Socket({
   label,
   sub,
   active,
+  tvFocused,
   onPress,
   children,
 }: {
   label: string;
   sub: string;
   active?: boolean;
+  tvFocused?: boolean;
   onPress?: () => void;
   children: ReactNode;
 }) {
@@ -171,24 +189,24 @@ function Socket({
         style={{
           width: 64,
           height: 64,
-          borderWidth: 1,
-          borderColor: active ? colors.accent : `${colors.ink}59`,
+          borderWidth: tvFocused ? 2.5 : 1,
+          borderColor: active || tvFocused ? colors.accent : `${colors.ink}59`,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: active ? `${colors.accent}14` : colors.field,
+          backgroundColor: tvFocused ? `${colors.accent}28` : active ? `${colors.accent}14` : colors.field,
         }}
       >
         {children}
       </View>
       <Text
         className="font-mono text-ink"
-        style={{ fontSize: 9, letterSpacing: 3, marginTop: 6 }}
+        style={{ fontSize: 9, letterSpacing: 3, marginTop: 6, color: tvFocused ? colors.accent : colors.ink }}
       >
         {label}
       </Text>
       <Text
         className="font-mono"
-        style={{ fontSize: 8.5, marginTop: 2, color: active ? colors.accent : colors.muted }}
+        style={{ fontSize: 8.5, marginTop: 2, color: active || tvFocused ? colors.accent : colors.muted }}
         numberOfLines={1}
       >
         {sub}
@@ -217,12 +235,14 @@ function PanelRow({
   title,
   value,
   valueAccent,
+  tvFocused,
   onPress,
 }: {
   icon: ReactNode;
   title: string;
   value: string;
   valueAccent?: boolean;
+  tvFocused?: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
@@ -233,8 +253,9 @@ function PanelRow({
       accessibilityLabel={`${title}: ${value}`}
       className="flex-row items-center justify-between"
       style={{
-        borderWidth: 1,
-        borderColor: colors.softBorder,
+        borderWidth: tvFocused ? 2 : 1,
+        borderColor: tvFocused ? colors.accent : colors.softBorder,
+        backgroundColor: tvFocused ? `${colors.accent}24` : 'transparent',
         paddingHorizontal: 14,
         paddingVertical: 12,
         marginTop: 8,
@@ -249,12 +270,12 @@ function PanelRow({
       <View className="flex-row items-center" style={{ gap: 6 }}>
         <Text
           className="font-mono"
-          style={{ fontSize: 11, color: valueAccent ? colors.accent : colors.muted }}
+          style={{ fontSize: 11, color: valueAccent || tvFocused ? colors.accent : colors.muted }}
           numberOfLines={1}
         >
           {value}
         </Text>
-        <ChevronRight size={14} color={colors.muted} />
+        <ChevronRight size={14} color={tvFocused ? colors.accent : colors.muted} />
       </View>
     </Pressable>
   );

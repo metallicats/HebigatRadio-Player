@@ -46,16 +46,16 @@ function FreqBand({ pages, active, scrollX, maxScroll, onPick, tvFocusedTabs }: 
   return (
     <View
       style={{
-        backgroundColor: 'transparent',
-        borderBottomWidth: 1,
-        borderBottomColor: `${colors.ink}59`,
+        backgroundColor: tvFocusedTabs ? `${colors.accent}14` : 'transparent',
+        borderBottomWidth: tvFocusedTabs ? 2 : 1,
+        borderBottomColor: tvFocusedTabs ? colors.accent : `${colors.ink}59`,
         paddingHorizontal: 14,
         paddingTop: 9,
         paddingBottom: 7,
         zIndex: 30,
       }}
     >
-      <View style={{ position: 'relative', height: 30 }} onLayout={onLayout}>
+      <View style={{ position: 'relative', height: 34 }} onLayout={onLayout}>
         <View
           pointerEvents="none"
           style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 13, flexDirection: 'row', justifyContent: 'space-between' }}
@@ -98,6 +98,7 @@ function FreqBand({ pages, active, scrollX, maxScroll, onPick, tvFocusedTabs }: 
 
         {pages.map((p, i) => {
           const on = i === active;
+          const highlighted = on && tvFocusedTabs;
           return (
             <Pressable
               key={p.id}
@@ -110,8 +111,8 @@ function FreqBand({ pages, active, scrollX, maxScroll, onPick, tvFocusedTabs }: 
                 position: 'absolute',
                 top: 0,
                 left: `${stopPct(i, pages.length)}%`,
-                width: 32,
-                marginLeft: -16,
+                width: 64,
+                marginLeft: -32,
                 alignItems: 'center',
               }}
             >
@@ -123,19 +124,33 @@ function FreqBand({ pages, active, scrollX, maxScroll, onPick, tvFocusedTabs }: 
                   opacity: on ? 1 : 0.6,
                 }}
               />
-              <Text
-                className="font-mono"
-                style={{
-                  marginTop: 3,
-                  fontSize: 8,
-                  letterSpacing: 1,
-                  fontWeight: '700',
-                  color: on ? (tvFocusedTabs ? colors.accent : colors.ink) : colors.muted,
-                  textDecorationLine: on && tvFocusedTabs ? 'underline' : 'none',
-                }}
+              <View
+                style={
+                  highlighted
+                    ? {
+                        marginTop: 1,
+                        paddingHorizontal: 6,
+                        paddingVertical: 1,
+                        borderRadius: 4,
+                        borderWidth: 1.5,
+                        borderColor: colors.accent,
+                        backgroundColor: `${colors.accent}33`,
+                      }
+                    : { marginTop: 3 }
+                }
               >
-                {p.abbr}
-              </Text>
+                <Text
+                  className="font-mono"
+                  style={{
+                    fontSize: highlighted ? 9 : 8,
+                    letterSpacing: 1,
+                    fontWeight: '700',
+                    color: on ? (highlighted ? colors.accent : colors.ink) : colors.muted,
+                  }}
+                >
+                  {highlighted ? `◀ ${p.abbr} ▶` : p.abbr}
+                </Text>
+              </View>
             </Pressable>
           );
         })}

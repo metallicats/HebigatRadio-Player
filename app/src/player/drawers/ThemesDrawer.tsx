@@ -2,8 +2,9 @@ import { Check } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { useTheme } from '@/theme/ThemeContext';
 
-export default function ThemesDrawer() {
+export default function ThemesDrawer({ tvFocusIndex = null }: { tvFocusIndex?: number | null }) {
   const { themes, activeId, colors, setOverride } = useTheme();
+  const followFocused = tvFocusIndex === 0;
 
   return (
     <View>
@@ -12,7 +13,15 @@ export default function ThemesDrawer() {
         accessibilityRole="button"
         accessibilityLabel="Follow station theme"
         className="flex-row items-center justify-between"
-        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.softBorder, marginBottom: 14 }}
+        style={{
+          paddingVertical: 14,
+          paddingHorizontal: followFocused ? 12 : 4,
+          borderWidth: followFocused ? 2 : 0,
+          borderBottomWidth: followFocused ? 2 : 1,
+          borderColor: followFocused ? colors.accent : colors.softBorder,
+          backgroundColor: followFocused ? `${colors.accent}24` : 'transparent',
+          marginBottom: 14,
+        }}
       >
         <View className="flex-1">
           <Text className="font-body-medium text-ink" style={{ fontSize: 15 }}>Follow station</Text>
@@ -24,12 +33,13 @@ export default function ThemesDrawer() {
       </Pressable>
 
       <View className="flex-row flex-wrap" style={{ gap: 10 }}>
-        {themes.map((theme) => {
+        {themes.map((theme, idx) => {
           const t = theme.tokens;
           const bg = t['--bg'] || colors.bg;
           const ink = t['--ink'] || colors.ink;
           const accent = t['--accent'] || colors.accent;
           const on = theme.id === activeId;
+          const tvFocused = tvFocusIndex === idx + 1;
           return (
             <Pressable
               key={theme.id}
@@ -40,8 +50,8 @@ export default function ThemesDrawer() {
               style={{
                 width: '47.5%',
                 flexGrow: 1,
-                borderWidth: 1,
-                borderColor: on ? colors.accent : colors.softBorder,
+                borderWidth: tvFocused ? 2.5 : 1,
+                borderColor: tvFocused || on ? colors.accent : colors.softBorder,
                 overflow: 'hidden',
               }}
             >
