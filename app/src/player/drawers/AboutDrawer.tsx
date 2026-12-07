@@ -89,16 +89,16 @@ export default function AboutDrawer({ onAddStation, initialShowLicenses = false 
           source={BANNER_IMAGE}
           style={{ width: '100%', aspectRatio: 16 / 9 }}
           contentFit="cover"
-          accessibilityLabel="Hebigat Radio — The Philippines' First & Only Lossless Stream"
+          accessibilityLabel="Hebigat Radio — Lossless Hi-Fi Stream"
         />
       </View>
 
       <Text className="font-body text-ink" style={{ fontSize: 14, fontWeight: '600', lineHeight: 20 }}>
-        The Philippines&apos; First &amp; Only Lossless Stream
+        Lossless Hi-Fi Internet Radio
       </Text>
       <Text className="font-body text-muted" style={{ fontSize: 13, lineHeight: 21, marginTop: 6 }}>
-        Hebigat Radio broadcasts 100% lossless Hi-Fi audio — 90s Alternative, Rock, Pop, New Wave,
-        and Dance — live from radio.didaskitchen.com, with gapless bit-perfect FLAC streaming and
+        Hebigat Radio broadcasts lossless Hi-Fi audio — 90s Alternative, Rock, Pop, New Wave,
+        and Dance — live from radio.didaskitchen.com, with gapless FLAC streaming and
         DLNA/UPnP receiver casting.
       </Text>
 

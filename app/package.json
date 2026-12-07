@@ -1,6 +1,6 @@
 {
   "name": "subwave-app",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "main": "index.ts",
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
