@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.HebigatRadio" parent="android:Theme.Material.NoActionBar" />
+</resources>
