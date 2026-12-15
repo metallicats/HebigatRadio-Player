@@ -1,10 +1,10 @@
 package com.music.bitchord.data.subwave
 
+import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,24 +27,52 @@ class SubwaveRepositoryTest {
     }
 
     @Test
-    fun nowPlaying_session_request_andFlacFallback_workEndToEnd() = runTest {
+    fun apiNowPlaying_session_postRequest_pollRequest_andFlacResolution_workEndToEnd() = runTest {
+        var capturedRequestBody = ""
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 return when (request.path) {
-                    "/now-playing" -> MockResponse()
+                    "/api/now-playing" -> MockResponse()
                         .setHeader("Content-Type", "application/json")
                         .setBody(
-                            """{"title":"Midnight City","artist":"M83","artwork_url":"/art/1.jpg","station_name":"HEBIGAT FM","is_live":true}"""
+                            """
+                            {
+                              "nowPlaying": {
+                                "title": "Choosin' Texas",
+                                "artist": "Ella Langley",
+                                "album": "Choosin' Texas",
+                                "subsonic_id": "abc123"
+                              },
+                              "dj": {"name": "Marianne", "station": "Hebigat Radio"},
+                              "activeShow": {"name": "Daily Global Top Tracks"},
+                              "streamOnline": true,
+                              "stream": {"mount": "/stream.mp3", "format": "mp3", "flacEnabled": true}
+                            }
+                            """.trimIndent()
                         )
-                    "/session" -> MockResponse()
+                    "/api/session" -> MockResponse()
                         .setHeader("Content-Type", "application/json")
                         .setBody(
-                            """{"station":"HEBIGAT FM","dj_name":"DJ Hebigat","transcript":[{"id":"1","speaker":"DJ Hebigat","message":"Live lossless broadcast!","timestamp":"19:00"}]}"""
+                            """
+                            {
+                              "session": {"id": "sess_1", "show": "Daily Global Top Tracks"},
+                              "messages": [
+                                {"role": "dj", "text": "Welcome to Hebigat Radio!", "t": "20:00"}
+                              ]
+                            }
+                            """.trimIndent()
                         )
-                    "/request" -> MockResponse()
+                    "/api/request" -> {
+                        capturedRequestBody = request.body.readUtf8()
+                        MockResponse()
+                            .setHeader("Content-Type", "application/json")
+                            .setBody("""{"success":true,"pending":true,"requestId":"req-42"}""")
+                    }
+                    "/api/request/req-42" -> MockResponse()
                         .setHeader("Content-Type", "application/json")
-                        .setBody("""{"accepted":true,"reply":"Queued 90s upbeat track!","queue_position":1}""")
-                    "/stream.flac" -> MockResponse().setResponseCode(200)
+                        .setBody(
+                            """{"success":true,"status":"resolved","ack":"Got it! Playing next.","track":{"title":"90s Hit","artist":"Artist"},"queuePosition":1}"""
+                        )
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -54,17 +82,26 @@ class SubwaveRepositoryTest {
         val repo = SubwaveRepositoryImpl()
 
         val np = repo.fetchNowPlaying(baseUrl).getOrThrow()
-        assertEquals("Midnight City", np.title)
-        assertEquals("M83", np.artist)
-        assertEquals("$baseUrl/art/1.jpg", np.artworkUrl)
+        assertEquals("Choosin' Texas", np.title)
+        assertEquals("Ella Langley", np.artist)
+        assertEquals("$baseUrl/api/cover/abc123", np.artworkUrl)
+        assertTrue(np.stationBadge.contains("Hebigat Radio"))
 
         val session = repo.fetchSession(baseUrl).getOrThrow()
-        assertEquals("DJ Hebigat", session.djName)
         assertEquals(1, session.entries.size)
+        assertEquals("Welcome to Hebigat Radio!", session.entries.first().message)
 
         val req = repo.submitDjRequest(baseUrl, "Play upbeat 90s").getOrThrow()
         assertTrue(req.accepted)
-        assertEquals(1, req.queuePosition)
+        assertTrue(req.pending)
+        assertEquals("req-42", req.requestId)
+        assertTrue(capturedRequestBody.contains("\"text\":\"Play upbeat 90s\""))
+
+        val poll = repo.pollDjRequest(baseUrl, "req-42").getOrThrow()
+        assertTrue(poll.accepted)
+        assertEquals("resolved", poll.status)
+        assertEquals(1, poll.queuePosition)
+        assertTrue(poll.statusMessage.contains("Got it! Playing next."))
 
         val stream = repo.resolveStreamUrl(baseUrl, StreamQualityPreference.AUTO_FLAC_FALLBACK).getOrThrow()
         assertEquals("$baseUrl/stream.flac", stream.streamUrl)

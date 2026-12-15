@@ -371,7 +371,7 @@ private fun SubwaveDjRequestBar(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "ASK THE AI DJ",
+                text = "SEND REQUEST TO BOOTH",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -431,7 +431,7 @@ private fun SubwaveServerDialog(
                 value = draft,
                 onValueChange = { draft = it },
                 label = { Text("Base URL") },
-                placeholder = { Text("https://radio.didaskitchen.com") },
+                placeholder = { Text("https://radio.hebigat.com") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

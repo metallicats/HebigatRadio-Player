@@ -105,9 +105,16 @@ object SubwaveRadioController {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
-        val savedUrl = p.getString(KEY_SERVER_URL, SubwaveRepositoryImpl.DEFAULT_SUBWAVE_URL)
+        val rawSaved = p.getString(KEY_SERVER_URL, SubwaveRepositoryImpl.DEFAULT_SUBWAVE_URL)
             ?.takeIf { it.isNotBlank() }
             ?: SubwaveRepositoryImpl.DEFAULT_SUBWAVE_URL
+        // Migrate legacy radio.didaskitchen.com URL to radio.hebigat.com
+        val savedUrl = if (rawSaved.trimEnd('/').equals(SubwaveRepositoryImpl.LEGACY_SUBWAVE_URL, ignoreCase = true)) {
+            p.edit().putString(KEY_SERVER_URL, SubwaveRepositoryImpl.DEFAULT_SUBWAVE_URL).apply()
+            SubwaveRepositoryImpl.DEFAULT_SUBWAVE_URL
+        } else {
+            rawSaved
+        }
         _state.update { it.copy(serverUrl = savedUrl) }
         refreshNow()
         startPolling()
@@ -139,6 +146,15 @@ object SubwaveRadioController {
         val url = _state.value.serverUrl
         if (url.isBlank()) return
         scope.launch { refreshMetadata(url) }
+    }
+
+    fun ensureConnectedAndPlay(controller: MediaController?) {
+        val ctrl = controller ?: attachedController ?: return
+        attachController(ctrl)
+        if (_state.value.isLivePlaying || _state.value.connectionState is RadioConnectionState.Connecting) {
+            return
+        }
+        toggleLivePlayback(ctrl)
     }
 
     fun toggleLivePlayback(controller: MediaController?) {
@@ -214,7 +230,7 @@ object SubwaveRadioController {
             _state.update {
                 it.copy(
                     isSubmittingRequest = true,
-                    requestStatusMessage = "Sending request to AI DJ...",
+                    requestStatusMessage = "Sending request to booth...",
                     errorMessage = null
                 )
             }
@@ -231,6 +247,11 @@ object SubwaveRadioController {
                     repository.fetchSession(url).onSuccess { session ->
                         _state.update { it.copy(session = session) }
                     }
+                    // Poll async booth resolution if server returned a requestId
+                    val reqId = result.requestId
+                    if (result.accepted && !reqId.isNullOrBlank()) {
+                        pollRequestStatus(url, reqId)
+                    }
                 }
                 .onFailure { err ->
                     _state.update {
@@ -240,6 +261,30 @@ object SubwaveRadioController {
                         )
                     }
                 }
+        }
+    }
+
+    private fun pollRequestStatus(baseUrl: String, requestId: String) {
+        scope.launch {
+            repeat(20) {
+                delay(1_500L)
+                val poll = repository.pollDjRequest(baseUrl, requestId).getOrNull() ?: return@repeat
+                when (poll.status) {
+                    "resolved" -> {
+                        val queueSuffix = poll.queuePosition?.let { " (Queue #$it)" }.orEmpty()
+                        _state.update { it.copy(requestStatusMessage = "${poll.statusMessage}$queueSuffix") }
+                        repository.fetchSession(baseUrl).onSuccess { session ->
+                            _state.update { it.copy(session = session) }
+                        }
+                        return@launch
+                    }
+                    "failed" -> {
+                        _state.update { it.copy(requestStatusMessage = poll.statusMessage) }
+                        return@launch
+                    }
+                    "unknown" -> return@launch
+                }
+            }
         }
     }
 

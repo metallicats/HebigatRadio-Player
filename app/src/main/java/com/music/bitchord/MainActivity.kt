@@ -3625,8 +3625,9 @@ private fun BitChordApp(
                                 },
                                 radioTitle = stringResource(R.string.radio),
                                 onRadioClick = {
-                                    navigator.push(AppRoute.Radio)
-                                    viewModel.onMixesShown()
+                                    com.music.bitchord.data.subwave.SubwaveRadioController.init(context)
+                                    selectedTab = TAB_RADIO
+                                    com.music.bitchord.data.subwave.SubwaveRadioController.ensureConnectedAndPlay(controller)
                                 },
                                 // Nothing on Home is seen while the greeting covers it.
                                 artworkMotion = artworkMotion,

@@ -38,7 +38,10 @@ data class SubwaveSession(
 data class DjRequestResult(
     val accepted: Boolean,
     val statusMessage: String,
-    val queuePosition: Int? = null
+    val queuePosition: Int? = null,
+    val requestId: String? = null,
+    val pending: Boolean = false,
+    val status: String? = null
 )
 
 sealed interface RadioConnectionState {
