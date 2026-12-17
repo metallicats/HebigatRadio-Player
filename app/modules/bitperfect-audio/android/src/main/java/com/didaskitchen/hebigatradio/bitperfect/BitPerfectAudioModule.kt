@@ -1,0 +1,119 @@
+package com.didaskitchen.hebigatradio.bitperfect
+
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+class BitPerfectAudioModule : Module() {
+    private var engine: BitPerfectAudioEngine? = null
+
+    private fun getEngine(): BitPerfectAudioEngine {
+        val existing = engine
+        if (existing != null) return existing
+        val ctx = appContext.reactContext?.applicationContext
+            ?: throw IllegalStateException("Android context unavailable")
+        val created = BitPerfectAudioEngine(
+            context = ctx,
+            onStatusChanged = { status ->
+                sendEvent("onPlaybackState", statusToMap(status))
+            },
+            onTrackEnded = {
+                sendEvent("onTrackEnded", emptyMap<String, Any>())
+            }
+        )
+        engine = created
+        return created
+    }
+
+    override fun definition() = ModuleDefinition {
+        Name("BitPerfectAudio")
+
+        Events("onPlaybackState", "onTrackEnded")
+
+        AsyncFunction("scanLocalLibrary") {
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            LocalLibraryScanner.scanAudioTracks(ctx)
+        }
+
+        Function("getAudioRouteInfo") {
+            val info = getEngine().getAudioRouteInfo()
+            mapOf(
+                "outputDeviceName" to info.outputDeviceName,
+                "isUsbDac" to info.isUsbDac,
+                "supportsBitPerfectApi" to info.supportsBitPerfectApi,
+                "supportedSampleRates" to info.supportedSampleRates
+            )
+        }
+
+        Function("getStatus") {
+            statusToMap(getEngine().getStatus())
+        }
+
+        AsyncFunction("play") { uri: String, headers: Map<String, String>? ->
+            getEngine().play(uri, headers ?: emptyMap())
+        }
+
+        Function("pause") {
+            getEngine().pause()
+        }
+
+        Function("resume") {
+            getEngine().resume()
+        }
+
+        Function("seekTo") { positionMs: Double ->
+            getEngine().seekTo(positionMs.toLong())
+        }
+
+        Function("stop") {
+            getEngine().stop()
+            SmbProxyServer.stopProxy()
+        }
+
+        AsyncFunction("smbList") { host: String, port: Int, share: String, path: String, username: String, password: String, domain: String ->
+            val params = SmbConfigParams(
+                host = host.trim(),
+                port = if (port > 0) port else 445,
+                share = share.trim().trim('\\', '/'),
+                username = username,
+                password = password,
+                domain = domain
+            )
+            SmbProxyServer.listDirectory(params, path)
+        }
+
+        AsyncFunction("smbStartStreamProxy") { host: String, port: Int, share: String, filePath: String, username: String, password: String, domain: String ->
+            val params = SmbConfigParams(
+                host = host.trim(),
+                port = if (port > 0) port else 445,
+                share = share.trim().trim('\\', '/'),
+                username = username,
+                password = password,
+                domain = domain
+            )
+            SmbProxyServer.startStreamProxy(params, filePath)
+        }
+
+        OnDestroy {
+            runCatching { engine?.stop() }
+            SmbProxyServer.stopProxy()
+        }
+    }
+
+    private fun statusToMap(s: PlaybackStatus): Map<String, Any?> = mapOf(
+        "state" to s.state,
+        "uri" to s.uri,
+        "positionMs" to s.positionMs.toDouble(),
+        "durationMs" to s.durationMs.toDouble(),
+        "sourceSampleRate" to s.sourceSampleRate,
+        "outputSampleRate" to s.outputSampleRate,
+        "bitDepth" to s.bitDepth,
+        "channels" to s.channels,
+        "mimeType" to s.mimeType,
+        "outputDeviceName" to s.outputDeviceName,
+        "isUsbDac" to s.isUsbDac,
+        "isBitPerfect" to s.isBitPerfect,
+        "evidenceLevel" to s.evidenceLevel,
+        "error" to s.error
+    )
+}

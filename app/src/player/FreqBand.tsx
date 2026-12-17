@@ -111,8 +111,8 @@ function FreqBand({ pages, active, scrollX, maxScroll, onPick, tvFocusedTabs }: 
                 position: 'absolute',
                 top: 0,
                 left: `${stopPct(i, pages.length)}%`,
-                width: 64,
-                marginLeft: -32,
+                width: 52,
+                marginLeft: -26,
                 alignItems: 'center',
               }}
             >

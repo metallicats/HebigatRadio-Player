@@ -1,0 +1,170 @@
+import { EventEmitter, requireOptionalNativeModule } from 'expo-modules-core';
+
+export interface LocalTrack {
+  id: string;
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationMs: number;
+  mimeType: string;
+  size: number;
+  fileName: string;
+  folder: string;
+}
+
+export interface AudioRouteInfo {
+  outputDeviceName: string;
+  isUsbDac: boolean;
+  supportsBitPerfectApi: boolean;
+  supportedSampleRates: number[];
+}
+
+export interface BitPerfectStatus {
+  state: 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+  uri: string | null;
+  positionMs: number;
+  durationMs: number;
+  sourceSampleRate: number;
+  outputSampleRate: number;
+  bitDepth: number;
+  channels: number;
+  mimeType: string;
+  outputDeviceName: string;
+  isUsbDac: boolean;
+  isBitPerfect: boolean;
+  evidenceLevel: 'bit_perfect_usb' | 'direct_pcm' | 'android_mixer' | 'idle';
+  error: string | null;
+}
+
+export interface SmbEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+  mimeType: string;
+}
+
+const nativeMod = requireOptionalNativeModule('BitPerfectAudio');
+const emitter = nativeMod ? new EventEmitter(nativeMod as any) : null;
+
+export const isBitPerfectNativeAvailable = Boolean(nativeMod);
+
+export async function scanLocalLibrary(): Promise<LocalTrack[]> {
+  if (!nativeMod) return [];
+  return nativeMod.scanLocalLibrary();
+}
+
+export function getAudioRouteInfo(): AudioRouteInfo {
+  if (!nativeMod) {
+    return {
+      outputDeviceName: 'System Output',
+      isUsbDac: false,
+      supportsBitPerfectApi: false,
+      supportedSampleRates: [],
+    };
+  }
+  return nativeMod.getAudioRouteInfo();
+}
+
+export function getBitPerfectStatus(): BitPerfectStatus {
+  if (!nativeMod) {
+    return {
+      state: 'idle',
+      uri: null,
+      positionMs: 0,
+      durationMs: 0,
+      sourceSampleRate: 0,
+      outputSampleRate: 0,
+      bitDepth: 0,
+      channels: 0,
+      mimeType: '',
+      outputDeviceName: 'System Output',
+      isUsbDac: false,
+      isBitPerfect: false,
+      evidenceLevel: 'idle',
+      error: null,
+    };
+  }
+  return nativeMod.getStatus();
+}
+
+export async function playBitPerfect(
+  uri: string,
+  headers?: Record<string, string>,
+): Promise<void> {
+  if (!nativeMod) throw new Error('BitPerfectAudio native module is not available');
+  await nativeMod.play(uri, headers ?? null);
+}
+
+export function pauseBitPerfect(): void {
+  nativeMod?.pause();
+}
+
+export function resumeBitPerfect(): void {
+  nativeMod?.resume();
+}
+
+export function seekBitPerfect(positionMs: number): void {
+  nativeMod?.seekTo(positionMs);
+}
+
+export function stopBitPerfect(): void {
+  nativeMod?.stop();
+}
+
+export async function smbList(params: {
+  host: string;
+  port?: number;
+  share: string;
+  path: string;
+  username?: string;
+  password?: string;
+  domain?: string;
+}): Promise<SmbEntry[]> {
+  if (!nativeMod) throw new Error('SMB native module is not available');
+  return nativeMod.smbList(
+    params.host,
+    params.port ?? 445,
+    params.share,
+    params.path,
+    params.username ?? '',
+    params.password ?? '',
+    params.domain ?? '',
+  );
+}
+
+export async function smbStartStreamProxy(params: {
+  host: string;
+  port?: number;
+  share: string;
+  filePath: string;
+  username?: string;
+  password?: string;
+  domain?: string;
+}): Promise<string> {
+  if (!nativeMod) throw new Error('SMB native module is not available');
+  return nativeMod.smbStartStreamProxy(
+    params.host,
+    params.port ?? 445,
+    params.share,
+    params.filePath,
+    params.username ?? '',
+    params.password ?? '',
+    params.domain ?? '',
+  );
+}
+
+export function addPlaybackStateListener(
+  listener: (status: BitPerfectStatus) => void,
+): { remove: () => void } {
+  if (!emitter) return { remove: () => {} };
+  return emitter.addListener('onPlaybackState' as never, listener as never);
+}
+
+export function addTrackEndedListener(
+  listener: () => void,
+): { remove: () => void } {
+  if (!emitter) return { remove: () => {} };
+  return emitter.addListener('onTrackEnded' as never, listener as never);
+}

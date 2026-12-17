@@ -68,9 +68,12 @@ import AboutDrawer from './drawers/AboutDrawer';
 import BackPanelDrawer from './drawers/BackPanelDrawer';
 import DlnaDrawer from './drawers/DlnaDrawer';
 import { useDlna } from '@/hooks/useDlna';
+import { stopBitPerfectPlayback } from '@/hooks/useBitPerfectPlayer';
 import BoothDrawer from './drawers/BoothDrawer';
 import FormatDrawer from './drawers/FormatDrawer';
+import LocalDrawer from './drawers/LocalDrawer';
 import LyricsDrawer from './drawers/LyricsDrawer';
+import RemoteDrawer from './drawers/RemoteDrawer';
 import RequestDrawer from './drawers/RequestDrawer';
 import ScheduleDrawer from './drawers/ScheduleDrawer';
 import SleepDrawer, { SLEEP_OPTIONS_MIN } from './drawers/SleepDrawer';
@@ -86,6 +89,8 @@ const PAGES: readonly BandStop[] = [
   { id: 'now', label: 'Live', abbr: 'LIVE' },
   { id: 'booth', label: 'Booth', abbr: 'BTH' },
   { id: 'request', label: 'Request', abbr: 'REQ' },
+  { id: 'local', label: 'Local', abbr: 'LOC' },
+  { id: 'remote', label: 'Remote', abbr: 'REM' },
 ];
 const HOME_INDEX = PAGES.findIndex((p) => p.id === 'now');
 const BOOTH_INDEX = PAGES.findIndex((p) => p.id === 'booth');
@@ -263,6 +268,7 @@ export default function PlayerScreen() {
     const now = Date.now();
     if (now - lastTuneToggleRef.current < 350) return;
     lastTuneToggleRef.current = now;
+    stopBitPerfectPlayback();
     tune();
   }, [tune]);
 
@@ -782,6 +788,16 @@ export default function PlayerScreen() {
                     bottomInset={barInset}
                   />
                 ) : null}
+              </View>
+              <View style={{ width: pagerW }}>
+                <PagePanel title="Local" sub="bit-perfect local library" topInset={headerInset} bottomInset={barInset}>
+                  <LocalDrawer />
+                </PagePanel>
+              </View>
+              <View style={{ width: pagerW }}>
+                <PagePanel title="Remote" sub="navidrome • smb • webdav" topInset={headerInset} bottomInset={barInset}>
+                  <RemoteDrawer />
+                </PagePanel>
               </View>
             </Animated.ScrollView>
           ) : null}
