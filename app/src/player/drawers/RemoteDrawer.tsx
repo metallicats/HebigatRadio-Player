@@ -3,10 +3,12 @@ import {
   Disc3,
   Folder,
   HardDrive,
+  Heart,
   Music,
   Plus,
   Search,
   Server,
+  Star,
   Trash2,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
@@ -37,9 +39,17 @@ const PROTOCOLS: { id: RemoteProtocol; label: string }[] = [
   { id: 'webdav', label: 'WebDAV' },
 ];
 
+function formatDuration(ms?: number): string {
+  if (!ms || ms <= 0) return '';
+  const total = Math.floor(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
 export default function RemoteDrawer() {
   const { colors } = useTheme();
-  const { playQueue, currentTrack } = useBitPerfectPlayer();
+  const { playQueue, currentTrack, isTrackLiked } = useBitPerfectPlayer();
 
   const [servers, setServers] = useState<RemoteServerProfile[]>([]);
   const [selectedProtocol, setSelectedProtocol] = useState<RemoteProtocol>('navidrome');
@@ -299,6 +309,7 @@ export default function RemoteDrawer() {
                 </Text>
                 {navTracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id;
+                  const liked = isTrackLiked(track);
                   return (
                     <Pressable
                       key={track.id}
@@ -323,9 +334,31 @@ export default function RemoteDrawer() {
                           {track.artist}
                         </Text>
                       </View>
-                      <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
-                        RAW
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        {liked ? (
+                          <Heart size={13} color={colors.accent} fill={colors.accent} />
+                        ) : null}
+                        {track.userRating && track.userRating > 0 ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                            <Star size={11} color={colors.accent} fill={colors.accent} />
+                            <Text className="font-mono" style={{ fontSize: 10, color: colors.accent }}>
+                              {track.userRating}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View style={{ alignItems: 'flex-end' }}>
+                          {track.formatLabel ? (
+                            <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
+                              {track.formatLabel}
+                            </Text>
+                          ) : null}
+                          {track.durationMs ? (
+                            <Text className="font-mono" style={{ fontSize: 10, color: colors.muted }}>
+                              {formatDuration(track.durationMs)}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
                     </Pressable>
                   );
                 })}
@@ -457,6 +490,16 @@ export default function RemoteDrawer() {
                     >
                       {entry.name}
                     </Text>
+                    {!entry.isDirectory ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        {entry.track && isTrackLiked(entry.track) ? (
+                          <Heart size={13} color={colors.accent} fill={colors.accent} />
+                        ) : null}
+                        <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
+                          {entry.name.split('.').pop()?.toUpperCase() || ''}
+                        </Text>
+                      </View>
+                    ) : null}
                   </Pressable>
                 );
               })}

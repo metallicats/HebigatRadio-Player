@@ -25,6 +25,11 @@ export interface PlayableTrack {
   headers?: Record<string, string>;
   durationMs?: number;
   artworkUrl?: string;
+  formatLabel?: string;
+  starred?: boolean;
+  userRating?: number;
+  remoteServerId?: string;
+  remoteTrackId?: string;
   source: 'local' | 'navidrome' | 'smb' | 'webdav';
   smbSource?: {
     host: string;

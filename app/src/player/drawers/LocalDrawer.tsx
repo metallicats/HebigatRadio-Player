@@ -1,4 +1,4 @@
-import { Disc3, FolderOpen, RefreshCw, Search } from 'lucide-react-native';
+import { Disc3, FolderOpen, Heart, RefreshCw, Search } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -29,7 +29,7 @@ function formatDuration(ms: number): string {
 
 export default function LocalDrawer() {
   const { colors } = useTheme();
-  const { playQueue, currentTrack, status } = useBitPerfectPlayer();
+  const { playQueue, currentTrack, status, isTrackLiked } = useBitPerfectPlayer();
 
   const [tracks, setTracks] = useState<LocalTrack[]>([]);
   const [loading, setLoading] = useState(false);
@@ -240,13 +240,18 @@ export default function LocalDrawer() {
                   {item.artist} • {item.album}
                 </Text>
               </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
-                  {isCurrent && status.state === 'playing' ? 'PLAYING' : ext}
-                </Text>
-                <Text className="font-mono" style={{ fontSize: 10, color: colors.muted }}>
-                  {formatDuration(item.durationMs)}
-                </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {isTrackLiked(playableQueue[idx]) ? (
+                  <Heart size={13} color={colors.accent} fill={colors.accent} />
+                ) : null}
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
+                    {isCurrent && status.state === 'playing' ? 'PLAYING' : ext}
+                  </Text>
+                  <Text className="font-mono" style={{ fontSize: 10, color: colors.muted }}>
+                    {formatDuration(item.durationMs)}
+                  </Text>
+                </View>
               </View>
             </Pressable>
           );

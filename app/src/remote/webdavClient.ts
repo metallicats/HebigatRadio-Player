@@ -44,6 +44,8 @@ export async function listWebdavDirectory(
   return parsePropfindXml(server, url, xml, authHeaders);
 }
 
+const COVER_IMAGE_REGEX = /^(cover|folder|front|album|artwork)\.(jpe?g|png|webp)$/i;
+
 function parsePropfindXml(
   server: RemoteServerProfile,
   requestUrl: string,
@@ -57,6 +59,7 @@ function parsePropfindXml(
 
   const responseRegex = /<(?:\w+:)?response\b[^>]*>([\s\S]*?)<\/(?:\w+:)?response>/gi;
   const entries: RemoteBrowserEntry[] = [];
+  let folderCoverUrl: string | undefined;
   let match: RegExpExecArray | null;
 
   while ((match = responseRegex.exec(xml)) !== null) {
@@ -79,6 +82,11 @@ function parsePropfindXml(
       /<(?:\w+:)?collection\b[^>]*\/?>/i.test(block) || rawHref.endsWith('/');
     const decodedSegment = decodeURIComponent(itemPathNorm.split('/').pop() || '');
     if (!decodedSegment) continue;
+
+    if (!isCollection && !folderCoverUrl && COVER_IMAGE_REGEX.test(decodedSegment)) {
+      folderCoverUrl = itemUrl.toString();
+      continue;
+    }
 
     if (!isCollection && !AUDIO_FILE_REGEX.test(decodedSegment)) continue;
 
@@ -111,6 +119,14 @@ function parsePropfindXml(
             source: 'webdav',
           },
     });
+  }
+
+  if (folderCoverUrl) {
+    for (const entry of entries) {
+      if (entry.track && !entry.track.artworkUrl) {
+        entry.track.artworkUrl = folderCoverUrl;
+      }
+    }
   }
 
   return entries.sort((a, b) => {

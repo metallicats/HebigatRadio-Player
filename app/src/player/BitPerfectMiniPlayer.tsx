@@ -1,6 +1,11 @@
-import { Cpu, Pause, Play, SkipBack, SkipForward, Square, Usb } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Cpu, Disc3, Heart, Pause, Play, SkipBack, SkipForward, Square, Star, Usb } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, Text, View } from 'react-native';
+import { useAppActive } from '@/hooks/useAppActive';
 import { useBitPerfectPlayer } from '@/hooks/useBitPerfectPlayer';
+import CoverArt from '@/player/CoverArt';
 import { useTheme } from '@/theme/ThemeContext';
 
 function formatMs(ms: number): string {
@@ -16,6 +21,111 @@ function formatRate(hz: number): string {
   return hz % 1000 === 0 ? `${hz / 1000} kHz` : `${(hz / 1000).toFixed(1)} kHz`;
 }
 
+/**
+ * Fallback animated cover frame matching CoverArt's sonar ripples + scanning beam
+ * when a track (e.g. SMB or untagged folder) has no embedded/folder cover image.
+ */
+function AnimatedFallbackCover({ live, size = 148 }: { live: boolean; size?: number }) {
+  const { colors } = useTheme();
+  const appActive = useAppActive();
+  const [scan] = useState(() => new Animated.Value(0));
+  const [ripples] = useState(() => Array.from({ length: 3 }, () => new Animated.Value(0)));
+  const [spin] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!live || !appActive || Platform.isTV) return;
+    const s = Animated.loop(
+      Animated.timing(scan, { toValue: 1, duration: 5500, easing: Easing.linear, useNativeDriver: true }),
+    );
+    const rot = Animated.loop(
+      Animated.timing(spin, { toValue: 1, duration: 10000, easing: Easing.linear, useNativeDriver: true }),
+    );
+    const loops = ripples.map((r, i) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(i * 1000),
+          Animated.timing(r, { toValue: 1, duration: 3000, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        ]),
+      ),
+    );
+    s.start();
+    rot.start();
+    loops.forEach((l) => l.start());
+    return () => {
+      s.stop();
+      rot.stop();
+      scan.setValue(0);
+      spin.setValue(0);
+      loops.forEach((l) => l.stop());
+      ripples.forEach((r) => r.setValue(0));
+    };
+  }, [live, appActive, scan, spin, ripples]);
+
+  const ringBase = size * 0.6;
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      {live && !Platform.isTV
+        ? ripples.map((r, i) => (
+            <Animated.View
+              key={i}
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: (size - ringBase) / 2,
+                top: (size - ringBase) / 2,
+                width: ringBase,
+                height: ringBase,
+                borderRadius: ringBase / 2,
+                borderWidth: 1,
+                borderColor: colors.accent,
+                opacity: r.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0] }),
+                transform: [{ scale: r.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] }) }],
+              }}
+            />
+          ))
+        : null}
+
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderWidth: 1,
+          borderColor: colors.muted,
+          backgroundColor: colors.field,
+          overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <Disc3 size={size * 0.42} color={colors.accent} strokeWidth={1.4} />
+        </Animated.View>
+        {live && !Platform.isTV ? (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              height: size,
+              transform: [{ translateY: scan.interpolate({ inputRange: [0, 1], outputRange: [-size, size] }) }],
+            }}
+          >
+            <LinearGradient
+              colors={['transparent', `${colors.accent}29`, 'transparent']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={{ flex: 1 }}
+            />
+          </Animated.View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 export default function BitPerfectMiniPlayer() {
   const { colors } = useTheme();
   const {
@@ -28,7 +138,19 @@ export default function BitPerfectMiniPlayer() {
     seekTo,
     stop,
     refreshRoute,
+    isTrackLiked,
+    toggleLikeTrack,
   } = useBitPerfectPlayer();
+
+  const liked = isTrackLiked(currentTrack);
+
+  const [trackBurst, setTrackBurst] = useState(false);
+  useEffect(() => {
+    if (!currentTrack?.id) return;
+    setTrackBurst(true);
+    const t = setTimeout(() => setTrackBurst(false), 3000);
+    return () => clearTimeout(t);
+  }, [currentTrack?.id]);
 
   const isPlaying = status.state === 'playing';
   const isPaused = status.state === 'paused';
@@ -99,38 +221,79 @@ export default function BitPerfectMiniPlayer() {
         </View>
       </Pressable>
 
-      {/* Active Track Transport */}
+      {/* Active Track Stage with Live-style Animated Album Cover */}
       {currentTrack && (isActive || status.state === 'error') ? (
         <View
           style={{
-            padding: 12,
+            padding: 14,
             borderRadius: 12,
             borderWidth: 1,
             borderColor: colors.softBorder,
             backgroundColor: `${colors.ink}0D`,
-            gap: 10,
+            gap: 12,
           }}
         >
+          <View style={{ alignItems: 'center', paddingVertical: 8 }}>
+            {currentTrack.artworkUrl ? (
+              <CoverArt
+                uri={currentTrack.artworkUrl}
+                headers={currentTrack.headers}
+                live={isPlaying}
+                burst={trackBurst}
+                size={148}
+              />
+            ) : (
+              <AnimatedFallbackCover live={isPlaying} size={148} />
+            )}
+          </View>
+
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Text
-                className="font-mono"
-                style={{ fontSize: 9, letterSpacing: 1, color: colors.accent }}
-              >
-                {currentTrack.source.toUpperCase()} {isLoading ? '• LOADING...' : ''}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text
+                  className="font-mono"
+                  style={{ fontSize: 9, letterSpacing: 1, color: colors.accent }}
+                >
+                  {currentTrack.source.toUpperCase()} {isLoading ? '• LOADING...' : ''}
+                </Text>
+                {currentTrack.userRating && currentTrack.userRating > 0 ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                    <Star size={10} color={colors.accent} fill={colors.accent} />
+                    <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
+                      {currentTrack.userRating}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 numberOfLines={1}
-                style={{ fontSize: 14, fontWeight: '600', color: colors.ink, marginTop: 2 }}
+                style={{ fontSize: 15, fontWeight: '700', color: colors.ink, marginTop: 2 }}
               >
                 {currentTrack.title}
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
                 {currentTrack.artist}
+                {currentTrack.album ? ` · ${currentTrack.album}` : ''}
               </Text>
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  void toggleLikeTrack(currentTrack);
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={liked ? 'Unlike track' : 'Like track'}
+                style={{ padding: 6, borderRadius: 8, backgroundColor: `${colors.ink}12` }}
+              >
+                <Heart
+                  size={16}
+                  color={liked ? colors.accent : colors.muted}
+                  fill={liked ? colors.accent : 'none'}
+                />
+              </Pressable>
               <Pressable
                 onPress={prev}
                 hitSlop={8}
@@ -172,7 +335,6 @@ export default function BitPerfectMiniPlayer() {
               <Pressable
                 onPress={(e) => {
                   const x = e.nativeEvent.locationX;
-                  // Approximate seek using layout width via 280px fallback if needed
                   const ratio = Math.max(0, Math.min(1, x / 280));
                   seekTo(Math.floor(ratio * status.durationMs));
                 }}

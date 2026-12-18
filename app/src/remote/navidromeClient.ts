@@ -109,6 +109,14 @@ export async function searchNavidromeTracks(
   return songs.map((s: any) => mapSong(server, s));
 }
 
+export async function starNavidromeTrack(
+  server: RemoteServerProfile,
+  trackId: string,
+  starred: boolean,
+): Promise<void> {
+  await fetchSubsonic(server, starred ? 'star.view' : 'unstar.view', { id: trackId });
+}
+
 function mapSong(server: RemoteServerProfile, s: any): PlayableTrack {
   const id = String(s.id);
   return {
@@ -119,6 +127,11 @@ function mapSong(server: RemoteServerProfile, s: any): PlayableTrack {
     uri: navidromeStreamUrl(server, id),
     durationMs: s.duration ? Number(s.duration) * 1000 : undefined,
     artworkUrl: navidromeCoverUrl(server, s.coverArt ? String(s.coverArt) : undefined),
+    formatLabel: s.suffix ? String(s.suffix).toUpperCase() : undefined,
+    starred: Boolean(s.starred),
+    userRating: s.userRating ? Number(s.userRating) : undefined,
+    remoteServerId: server.id,
+    remoteTrackId: id,
     source: 'navidrome',
   };
 }

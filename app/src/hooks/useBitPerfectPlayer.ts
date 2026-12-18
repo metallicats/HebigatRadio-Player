@@ -14,6 +14,9 @@ import {
   stopBitPerfect,
 } from '../../modules/bitperfect-audio';
 import { teardown as stopLiveRadio } from '@/audio/player';
+import { loadLocalLikes, saveLocalLikes } from '@/remote/likesStore';
+import { starNavidromeTrack } from '@/remote/navidromeClient';
+import { loadRemoteServers } from '@/remote/remoteStore';
 import type { PlayableTrack } from '@/remote/types';
 
 interface SharedBitPerfectState {
@@ -21,6 +24,7 @@ interface SharedBitPerfectState {
   currentIndex: number;
   status: BitPerfectStatus;
   routeInfo: AudioRouteInfo;
+  likedOverrides: Record<string, boolean>;
 }
 
 const listeners = new Set<() => void>();
@@ -30,6 +34,7 @@ let shared: SharedBitPerfectState = {
   currentIndex: -1,
   status: getBitPerfectStatus(),
   routeInfo: getAudioRouteInfo(),
+  likedOverrides: {},
 };
 
 function notify() {
@@ -64,6 +69,10 @@ async function startTrackAtIndex(queue: PlayableTrack[], index: number): Promise
 function ensureInitialized() {
   if (initialized) return;
   initialized = true;
+  void loadLocalLikes().then((likes) => {
+    shared = { ...shared, likedOverrides: { ...likes, ...shared.likedOverrides } };
+    notify();
+  });
   addPlaybackStateListener((status) => {
     shared = {
       ...shared,
@@ -144,6 +153,50 @@ export function useBitPerfectPlayer() {
     notify();
   }, []);
 
+  const isTrackLiked = useCallback((track: PlayableTrack | null | undefined): boolean => {
+    if (!track) return false;
+    if (track.id in shared.likedOverrides) return shared.likedOverrides[track.id];
+    return Boolean(track.starred);
+  }, []);
+
+  const toggleLikeTrack = useCallback(async (track: PlayableTrack | null | undefined) => {
+    if (!track) return;
+    ensureInitialized();
+    const currentlyLiked =
+      track.id in shared.likedOverrides ? shared.likedOverrides[track.id] : Boolean(track.starred);
+    const nextLiked = !currentlyLiked;
+
+    const nextOverrides = { ...shared.likedOverrides, [track.id]: nextLiked };
+    const nextQueue = shared.queue.map((t) =>
+      t.id === track.id ? { ...t, starred: nextLiked } : t,
+    );
+    shared = { ...shared, queue: nextQueue, likedOverrides: nextOverrides };
+    notify();
+
+    if (track.source === 'navidrome' && track.remoteServerId && track.remoteTrackId) {
+      try {
+        const servers = await loadRemoteServers();
+        const server = servers.find((s) => s.id === track.remoteServerId);
+        if (server) {
+          await starNavidromeTrack(server, track.remoteTrackId, nextLiked);
+        }
+      } catch {
+        // Revert optimistic update if Navidrome star/unstar fails.
+        const reverted = { ...shared.likedOverrides, [track.id]: currentlyLiked };
+        shared = {
+          ...shared,
+          queue: shared.queue.map((t) =>
+            t.id === track.id ? { ...t, starred: currentlyLiked } : t,
+          ),
+          likedOverrides: reverted,
+        };
+        notify();
+      }
+    } else {
+      await saveLocalLikes(nextOverrides).catch(() => {});
+    }
+  }, []);
+
   const currentTrack =
     shared.currentIndex >= 0 && shared.currentIndex < shared.queue.length
       ? shared.queue[shared.currentIndex]
@@ -162,5 +215,7 @@ export function useBitPerfectPlayer() {
     seekTo,
     stop,
     refreshRoute,
+    isTrackLiked,
+    toggleLikeTrack,
   };
 }
