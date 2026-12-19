@@ -8,6 +8,7 @@ import {
   Cpu,
   Disc3,
   Heart,
+  Info,
   Pause,
   Play,
   SkipBack,
@@ -30,11 +31,14 @@ import {
 } from 'react-native';
 import { useAppActive } from '@/hooks/useAppActive';
 import { useBitPerfectPlayer } from '@/hooks/useBitPerfectPlayer';
+import TrackInfoModal from '@/player/TrackInfoModal';
+import { loadCoverArtStyle, saveCoverArtStyle } from '@/remote/persistentSettings';
 import {
   fetchTrackLyrics,
   findActiveLyricIndex,
   type TrackLyricsData,
 } from '@/remote/syncedLyrics';
+import type { CoverArtStyle } from '@/remote/types';
 import { useTheme } from '@/theme/ThemeContext';
 
 function formatMs(ms: number): string {
@@ -51,8 +55,8 @@ function formatRate(hz: number): string {
 }
 
 /**
- * Spinning CD album cover with realistic polycarbonate outer rim, subtle metallic
- * sheen, inner clamping ring, center spindle hole, and live sonar ripples.
+ * Spinning CD album cover with polycarbonate outer rim, subtle sheen,
+ * inner clamping ring, center spindle hole, and live sonar ripples.
  */
 function SpinningCdCover({
   uri,
@@ -113,7 +117,6 @@ function SpinningCdCover({
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      {/* Live sonar ripples behind the spinning CD */}
       {live && !Platform.isTV
         ? ripples.map((r, i) => (
             <Animated.View
@@ -135,7 +138,6 @@ function SpinningCdCover({
           ))
         : null}
 
-      {/* Rotating CD disc */}
       <Animated.View
         style={{
           width: size,
@@ -162,18 +164,12 @@ function SpinningCdCover({
             colors={['#2b2d36', '#16181f', '#353846', '#14161c']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={{
-              width: '100%',
-              height: '100%',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
           >
             <Disc3 size={size * 0.56} color={`${colors.accent}66`} strokeWidth={1.1} />
           </LinearGradient>
         )}
 
-        {/* Subtle iridescent CD sheen overlay */}
         <LinearGradient
           pointerEvents="none"
           colors={['rgba(255,255,255,0.18)', 'transparent', 'rgba(255,255,255,0.10)', 'transparent']}
@@ -182,7 +178,6 @@ function SpinningCdCover({
           style={{ position: 'absolute', inset: 0 }}
         />
 
-        {/* Grooved inner border */}
         <View
           pointerEvents="none"
           style={{
@@ -195,7 +190,6 @@ function SpinningCdCover({
           }}
         />
 
-        {/* Frosted polycarbonate CD clamping ring */}
         <View
           pointerEvents="none"
           style={{
@@ -210,7 +204,6 @@ function SpinningCdCover({
             justifyContent: 'center',
           }}
         >
-          {/* Center CD spindle hole */}
           <View
             style={{
               width: hubInner,
@@ -223,6 +216,237 @@ function SpinningCdCover({
           />
         </View>
       </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * Animated playing cassette tape with full album cover art label, two rotating
+ * tape reels, dark tape window, corner screws, and trapezoidal head block.
+ */
+function PlayingCassetteCover({
+  uri,
+  headers,
+  title,
+  live,
+}: {
+  uri?: string;
+  headers?: Record<string, string>;
+  title?: string;
+  live: boolean;
+}) {
+  const { colors } = useTheme();
+  const appActive = useAppActive();
+  const reelAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!live || !appActive || Platform.isTV) return;
+    reelAnim.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(reelAnim, {
+        toValue: 1,
+        duration: 3200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [live, appActive, reelAnim]);
+
+  const rotate = reelAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  const Reel = () => (
+    <Animated.View
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        borderWidth: 2,
+        borderColor: 'rgba(255,255,255,0.75)',
+        backgroundColor: '#181a20',
+        alignItems: 'center',
+        justifyContent: 'center',
+        transform: [{ rotate }],
+      }}
+    >
+      {/* 3 cassette hub teeth */}
+      {[0, 60, 120].map((deg) => (
+        <View
+          key={deg}
+          style={{
+            position: 'absolute',
+            width: 24,
+            height: 3,
+            backgroundColor: 'rgba(255,255,255,0.65)',
+            transform: [{ rotate: `${deg}deg` }],
+          }}
+        />
+      ))}
+      <View
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 6,
+          backgroundColor: colors.bg,
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.5)',
+        }}
+      />
+    </Animated.View>
+  );
+
+  return (
+    <View
+      style={{
+        width: 244,
+        height: 154,
+        borderRadius: 12,
+        backgroundColor: '#1b1d24',
+        borderWidth: 1.5,
+        borderColor: live ? colors.accent : 'rgba(255,255,255,0.22)',
+        padding: 10,
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+      }}
+    >
+      {/* Corner cassette shell screws */}
+      {[
+        { top: 5, left: 6 },
+        { top: 5, right: 6 },
+        { bottom: 5, left: 6 },
+        { bottom: 5, right: 6 },
+      ].map((pos, idx) => (
+        <View
+          key={idx}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: 5,
+            height: 5,
+            borderRadius: 2.5,
+            backgroundColor: 'rgba(255,255,255,0.25)',
+            ...pos,
+          }}
+        />
+      ))}
+
+      {/* Main cassette label with visible album cover art */}
+      <View
+        style={{
+          flex: 1,
+          borderRadius: 7,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.18)',
+          backgroundColor: colors.field,
+          justifyContent: 'space-between',
+        }}
+      >
+        {uri ? (
+          <Image
+            source={{ uri, headers }}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+            contentFit="cover"
+            transition={250}
+          />
+        ) : (
+          <LinearGradient
+            colors={['#2a2d38', '#15171d', '#313545']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ position: 'absolute', inset: 0 }}
+          />
+        )}
+
+        {/* Top cassette label header strip */}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            backgroundColor: 'rgba(12,14,18,0.72)',
+          }}
+        >
+          <Text className="font-mono" style={{ fontSize: 8, color: colors.accent, letterSpacing: 1 }}>
+            SIDE A • LOSSLESS
+          </Text>
+          <Text
+            className="font-mono"
+            numberOfLines={1}
+            style={{ fontSize: 8, color: 'rgba(255,255,255,0.85)', maxWidth: 110 }}
+          >
+            {title || 'HEBIGAT'}
+          </Text>
+        </View>
+
+        {/* Central translucent tape reel window */}
+        <View
+          style={{
+            marginHorizontal: 18,
+            marginBottom: 10,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: 'rgba(10,12,16,0.72)',
+            borderWidth: 1.5,
+            borderColor: 'rgba(255,255,255,0.32)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 10,
+          }}
+        >
+          <Reel />
+          <View
+            style={{
+              flex: 1,
+              height: 16,
+              marginHorizontal: 8,
+              borderRadius: 3,
+              backgroundColor: 'rgba(30,22,18,0.85)',
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.16)',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <Text className="font-mono" style={{ fontSize: 7, color: live ? colors.accent : 'rgba(255,255,255,0.5)' }}>
+              {live ? '▶ TAPE' : '❚❚ PAUSE'}
+            </Text>
+          </View>
+          <Reel />
+        </View>
+      </View>
+
+      {/* Bottom trapezoidal tape head housing */}
+      <View
+        style={{
+          marginTop: 6,
+          alignSelf: 'center',
+          width: 146,
+          height: 18,
+          borderTopLeftRadius: 6,
+          borderTopRightRadius: 6,
+          backgroundColor: '#121419',
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.16)',
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-evenly',
+        }}
+      >
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+        <View style={{ width: 10, height: 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
+        <View style={{ width: 10, height: 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+      </View>
     </View>
   );
 }
@@ -243,15 +467,25 @@ export default function BitPerfectMiniPlayer() {
     toggleLikeTrack,
   } = useBitPerfectPlayer();
 
+  const [coverStyle, setCoverStyle] = useState<CoverArtStyle>('cd');
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsData, setLyricsData] = useState<TrackLyricsData | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
   const lyricsScrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    void loadCoverArtStyle().then(setCoverStyle);
+  }, []);
+
+  const handleSetCoverStyle = (nextStyle: CoverArtStyle) => {
+    Haptics.selectionAsync().catch(() => {});
+    setCoverStyle(nextStyle);
+    void saveCoverArtStyle(nextStyle);
+  };
 
   const liked = isTrackLiked(currentTrack);
 
-  // Request BLUETOOTH_CONNECT on Android 12+ when Bluetooth audio is detected so we can
-  // display the active aptX codec (aptX Classic / LL / HD / Adaptive / Lossless).
   const handleRefreshRoute = async () => {
     if (Platform.OS === 'android') {
       const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
@@ -267,7 +501,6 @@ export default function BitPerfectMiniPlayer() {
     refreshRoute();
   };
 
-  // Automatically request Bluetooth codec info once when a BT output is active
   useEffect(() => {
     if (Platform.OS === 'android' && routeInfo.isBluetooth && !routeInfo.bluetoothCodec) {
       const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
@@ -279,7 +512,6 @@ export default function BitPerfectMiniPlayer() {
     }
   }, [routeInfo.isBluetooth, routeInfo.bluetoothCodec, refreshRoute]);
 
-  // Fetch synced lyrics from LRCLIB whenever lyrics are toggled on or track changes
   useEffect(() => {
     if (!showLyrics || !currentTrack) {
       setLyricsData(null);
@@ -353,9 +585,6 @@ export default function BitPerfectMiniPlayer() {
     status.durationMs > 0 ? Math.max(0, Math.min(1, status.positionMs / status.durationMs)) : 0;
 
   const routeHighlighted = status.isBitPerfect || routeInfo.isUsbDac || routeInfo.isBluetooth;
-
-  // Prefer embedded artwork extracted natively from the playing file, falling back to
-  // Navidrome/WebDAV/MediaStore artwork URL.
   const resolvedArtworkUri = status.artworkUri || currentTrack?.artworkUrl;
   const artworkHeaders = status.artworkUri ? undefined : currentTrack?.headers;
 
@@ -407,7 +636,7 @@ export default function BitPerfectMiniPlayer() {
         </View>
       </Pressable>
 
-      {/* Active Track Stage with Spinning CD Album Cover */}
+      {/* Active Track Stage with Switchable Spinning CD / Playing Cassette */}
       {currentTrack && (isActive || status.state === 'error') ? (
         <View
           style={{
@@ -419,13 +648,81 @@ export default function BitPerfectMiniPlayer() {
             gap: 12,
           }}
         >
-          <View style={{ alignItems: 'center', paddingVertical: 10 }}>
-            <SpinningCdCover
-              uri={resolvedArtworkUri}
-              headers={artworkHeaders}
-              live={isPlaying}
-              size={160}
-            />
+          {/* CD / Cassette Switcher + File Info */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.softBorder,
+                overflow: 'hidden',
+              }}
+            >
+              {(['cd', 'cassette'] as const).map((styleOpt) => {
+                const active = coverStyle === styleOpt;
+                return (
+                  <Pressable
+                    key={styleOpt}
+                    onPress={() => handleSetCoverStyle(styleOpt)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      backgroundColor: active ? `${colors.accent}28` : 'transparent',
+                    }}
+                  >
+                    <Text
+                      className="font-mono"
+                      style={{
+                        fontSize: 9,
+                        letterSpacing: 0.8,
+                        color: active ? colors.accent : colors.muted,
+                        fontWeight: active ? '700' : '400',
+                      }}
+                    >
+                      {styleOpt === 'cd' ? 'CD' : 'CASSETTE'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => setShowInfo(true)}
+              hitSlop={8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 8,
+                backgroundColor: `${colors.ink}10`,
+              }}
+            >
+              <Info size={12} color={colors.muted} />
+              <Text className="font-mono" style={{ fontSize: 9, color: colors.muted }}>
+                FILE INFO
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={{ alignItems: 'center', paddingVertical: 8 }}>
+            {coverStyle === 'cassette' ? (
+              <PlayingCassetteCover
+                uri={resolvedArtworkUri}
+                headers={artworkHeaders}
+                title={currentTrack.title}
+                live={isPlaying}
+              />
+            ) : (
+              <SpinningCdCover
+                uri={resolvedArtworkUri}
+                headers={artworkHeaders}
+                live={isPlaying}
+                size={160}
+              />
+            )}
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -628,6 +925,17 @@ export default function BitPerfectMiniPlayer() {
           ) : null}
         </View>
       ) : null}
+
+      <TrackInfoModal
+        track={showInfo ? currentTrack : null}
+        liveSpecs={{
+          sampleRate: status.sourceSampleRate,
+          bitDepth: status.bitDepth,
+          channels: status.channels,
+          mimeType: status.mimeType,
+        }}
+        onClose={() => setShowInfo(false)}
+      />
     </View>
   );
 }

@@ -9,6 +9,14 @@ export interface NavidromeAlbum {
   coverArt?: string;
 }
 
+export interface NavidromePlaylist {
+  id: string;
+  name: string;
+  songCount: number;
+  durationSec: number;
+  coverArt?: string;
+}
+
 function buildAuthParams(server: RemoteServerProfile): string {
   const salt = Math.random().toString(36).slice(2, 10) + 'hb';
   const token = md5Hex((server.password ?? '') + salt);
@@ -117,6 +125,58 @@ export async function starNavidromeTrack(
   await fetchSubsonic(server, starred ? 'star.view' : 'unstar.view', { id: trackId });
 }
 
+export async function getNavidromePlaylists(
+  server: RemoteServerProfile,
+): Promise<NavidromePlaylist[]> {
+  const root = await fetchSubsonic(server, 'getPlaylists.view');
+  const list = root.playlists?.playlist ?? [];
+  return list.map((p: any) => ({
+    id: String(p.id),
+    name: String(p.name || 'Untitled Playlist'),
+    songCount: Number(p.songCount || 0),
+    durationSec: Number(p.duration || 0),
+    coverArt: p.coverArt ? String(p.coverArt) : undefined,
+  }));
+}
+
+export async function getNavidromePlaylistTracks(
+  server: RemoteServerProfile,
+  playlistId: string,
+): Promise<PlayableTrack[]> {
+  const root = await fetchSubsonic(server, 'getPlaylist.view', { id: playlistId });
+  const entries = root.playlist?.entry ?? [];
+  return entries.map((s: any) => mapSong(server, s));
+}
+
+export async function syncPlaylistToNavidrome(
+  server: RemoteServerProfile,
+  name: string,
+  songIds: string[],
+  existingPlaylistId?: string,
+): Promise<{ playlistId: string }> {
+  const base = server.hostOrUrl.trim().replace(/\/+$/, '');
+  const auth = buildAuthParams(server);
+  const params = new URLSearchParams();
+  if (existingPlaylistId) {
+    params.append('playlistId', existingPlaylistId);
+  } else {
+    params.append('name', name);
+  }
+  for (const sid of songIds) {
+    params.append('songId', sid);
+  }
+  const url = `${base}/rest/createPlaylist.view?${auth}&${params.toString()}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Navidrome sync HTTP ${res.status}`);
+  const data = await res.json();
+  const root = data?.['subsonic-response'];
+  if (!root || root.status !== 'ok') {
+    throw new Error(root?.error?.message || 'Navidrome playlist sync failed');
+  }
+  const playlistId = String(root.playlist?.id || existingPlaylistId || '');
+  return { playlistId };
+}
+
 function mapSong(server: RemoteServerProfile, s: any): PlayableTrack {
   const id = String(s.id);
   return {
@@ -132,6 +192,16 @@ function mapSong(server: RemoteServerProfile, s: any): PlayableTrack {
     userRating: s.userRating ? Number(s.userRating) : undefined,
     remoteServerId: server.id,
     remoteTrackId: id,
+    bitrateKbps: s.bitRate ? Number(s.bitRate) : undefined,
+    bitDepth: s.bitDepth ? Number(s.bitDepth) : undefined,
+    sampleRate: s.samplingRate ? Number(s.samplingRate) : undefined,
+    channels: s.channelCount ? Number(s.channelCount) : undefined,
+    fileSize: s.size ? Number(s.size) : undefined,
+    genre: s.genre ? String(s.genre) : undefined,
+    year: s.year ? String(s.year) : undefined,
+    trackNumber: s.track ? String(s.track) : undefined,
+    mimeType: s.contentType ? String(s.contentType) : undefined,
+    filePath: s.path ? String(s.path) : undefined,
     source: 'navidrome',
   };
 }

@@ -1,4 +1,24 @@
 export type RemoteProtocol = 'navidrome' | 'smb' | 'webdav';
+export type CoverArtStyle = 'cd' | 'cassette';
+
+export interface LocalPlaylistTrackRef {
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  artworkUrl?: string;
+  durationMs?: number;
+  fileName?: string;
+}
+
+export interface LocalPlaylist {
+  id: string;
+  name: string;
+  tracks: LocalPlaylistTrackRef[];
+  navidromeServerId?: string;
+  navidromePlaylistId?: string;
+  updatedAt: number;
+}
 
 export interface RemoteServerProfile {
   id: string;
@@ -30,6 +50,16 @@ export interface PlayableTrack {
   userRating?: number;
   remoteServerId?: string;
   remoteTrackId?: string;
+  bitrateKbps?: number;
+  bitDepth?: number;
+  sampleRate?: number;
+  channels?: number;
+  fileSize?: number;
+  genre?: string;
+  year?: string;
+  trackNumber?: string;
+  mimeType?: string;
+  filePath?: string;
   source: 'local' | 'navidrome' | 'smb' | 'webdav';
   smbSource?: {
     host: string;

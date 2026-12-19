@@ -6,6 +6,8 @@ import {
   Folder,
   HardDrive,
   Heart,
+  Info,
+  ListMusic,
   Music,
   Plus,
   Search,
@@ -14,23 +16,30 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native';
 import {
+  checkLocalFileExists,
   downloadHttpToMusic,
   downloadSmbToMusic,
   smbList,
 } from '../../../modules/bitperfect-audio';
 import { useBitPerfectPlayer } from '@/hooks/useBitPerfectPlayer';
 import BitPerfectMiniPlayer from '@/player/BitPerfectMiniPlayer';
+import TrackInfoModal from '@/player/TrackInfoModal';
+import { loadLocalPlaylists, saveLocalPlaylists } from '@/remote/localPlaylistsStore';
 import {
   getNavidromeAlbums,
   getNavidromeAlbumTracks,
+  getNavidromePlaylists,
+  getNavidromePlaylistTracks,
   type NavidromeAlbum,
+  type NavidromePlaylist,
   pingNavidrome,
   searchNavidromeTracks,
 } from '@/remote/navidromeClient';
 import { loadRemoteServers, saveRemoteServers } from '@/remote/remoteStore';
 import type {
+  LocalPlaylistTrackRef,
   PlayableTrack,
   RemoteBrowserEntry,
   RemoteProtocol,
@@ -80,42 +89,196 @@ export default function RemoteDrawer() {
   const [entries, setEntries] = useState<RemoteBrowserEntry[]>([]);
 
   // Navidrome browser
+  const [navSection, setNavSection] = useState<'albums' | 'playlists'>('albums');
   const [albums, setAlbums] = useState<NavidromeAlbum[]>([]);
+  const [navPlaylists, setNavPlaylists] = useState<NavidromePlaylist[]>([]);
   const [selectedAlbum, setSelectedAlbum] = useState<NavidromeAlbum | null>(null);
+  const [selectedNavPlaylist, setSelectedNavPlaylist] = useState<NavidromePlaylist | null>(null);
   const [navTracks, setNavTracks] = useState<PlayableTrack[]>([]);
   const [navSearch, setNavSearch] = useState('');
 
-  // Download state per track id
+  // File info modal
+  const [infoTrack, setInfoTrack] = useState<PlayableTrack | null>(null);
+
+  // Download state per track id + playlist batch download
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
+  const [downloadingPlaylist, setDownloadingPlaylist] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
-  const handleDownloadTrack = useCallback(async (track: PlayableTrack, suggestedFileName?: string) => {
-    setDownloadingIds((prev) => ({ ...prev, [track.id]: true }));
-    setDownloadNotice(null);
-    setError(null);
-    try {
+  const performDownload = useCallback(
+    async (
+      track: PlayableTrack,
+      fileName: string,
+      conflictMode: 'overwrite' | 'copy',
+    ) => {
+      setDownloadingIds((prev) => ({ ...prev, [track.id]: true }));
+      setDownloadNotice(null);
+      setError(null);
+      try {
+        const result =
+          track.source === 'smb' && track.smbSource
+            ? await downloadSmbToMusic({
+                ...track.smbSource,
+                fileName,
+                conflictMode,
+              })
+            : await downloadHttpToMusic({
+                url: track.uri,
+                fileName,
+                headers: track.headers,
+                conflictMode,
+              });
+        setDownloadedIds((prev) => ({ ...prev, [track.id]: true }));
+        setDownloadNotice(`Saved "${result.fileName}" to ${result.folder}`);
+        return result;
+      } catch (e) {
+        setError(e instanceof Error ? `Download failed: ${e.message}` : 'Download failed');
+        return null;
+      } finally {
+        setDownloadingIds((prev) => ({ ...prev, [track.id]: false }));
+      }
+    },
+    [],
+  );
+
+  const handleDownloadTrack = useCallback(
+    async (track: PlayableTrack, suggestedFileName?: string) => {
       const ext = (track.formatLabel || suggestedFileName?.split('.').pop() || 'flac').toLowerCase();
       const baseName = suggestedFileName || `${track.artist} - ${track.title}.${ext}`;
-      const result =
-        track.source === 'smb' && track.smbSource
-          ? await downloadSmbToMusic({
-              ...track.smbSource,
-              fileName: baseName,
-            })
-          : await downloadHttpToMusic({
-              url: track.uri,
-              fileName: baseName,
-              headers: track.headers,
+      const check = await checkLocalFileExists(baseName);
+      if (check.exists) {
+        Alert.alert(
+          'File Already Exists',
+          `"${check.fileName}" already exists in Music/HebigatRadio. Overwrite it or save a new copy?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Save New Copy',
+              onPress: () => {
+                void performDownload(track, baseName, 'copy');
+              },
+            },
+            {
+              text: 'Overwrite',
+              style: 'destructive',
+              onPress: () => {
+                void performDownload(track, baseName, 'overwrite');
+              },
+            },
+          ],
+        );
+      } else {
+        await performDownload(track, baseName, 'copy');
+      }
+    },
+    [performDownload],
+  );
+
+  const runBatchPlaylistDownload = useCallback(
+    async (
+      playlist: NavidromePlaylist,
+      tracksToDownload: PlayableTrack[],
+      conflictMode: 'overwrite' | 'copy',
+    ) => {
+      if (!activeServer) return;
+      setDownloadingPlaylist(true);
+      setError(null);
+      setDownloadNotice(`Downloading "${playlist.name}" (0/${tracksToDownload.length})...`);
+      const localRefs: LocalPlaylistTrackRef[] = [];
+      let okCount = 0;
+
+      try {
+        for (let i = 0; i < tracksToDownload.length; i++) {
+          const tr = tracksToDownload[i];
+          const ext = (tr.formatLabel || 'flac').toLowerCase();
+          const baseName = `${tr.artist} - ${tr.title}.${ext}`;
+          setDownloadNotice(`Downloading "${playlist.name}" (${i + 1}/${tracksToDownload.length})...`);
+          const res = await performDownload(tr, baseName, conflictMode);
+          if (res) {
+            okCount++;
+            localRefs.push({
+              uri: res.uri,
+              title: tr.title,
+              artist: tr.artist,
+              album: tr.album,
+              artworkUrl: tr.artworkUrl,
+              durationMs: tr.durationMs,
+              fileName: res.fileName,
             });
-      setDownloadedIds((prev) => ({ ...prev, [track.id]: true }));
-      setDownloadNotice(`Saved "${result.fileName}" to ${result.folder}`);
-    } catch (e) {
-      setError(e instanceof Error ? `Download failed: ${e.message}` : 'Download failed');
-    } finally {
-      setDownloadingIds((prev) => ({ ...prev, [track.id]: false }));
+          }
+        }
+
+        if (localRefs.length > 0) {
+          const existing = await loadLocalPlaylists();
+          const matchIdx = existing.findIndex(
+            (p) =>
+              (p.navidromeServerId === activeServer.id && p.navidromePlaylistId === playlist.id) ||
+              p.name.toLowerCase() === playlist.name.toLowerCase(),
+          );
+          const updated = [...existing];
+          if (matchIdx >= 0) {
+            updated[matchIdx] = {
+              ...updated[matchIdx],
+              tracks: localRefs,
+              navidromeServerId: activeServer.id,
+              navidromePlaylistId: playlist.id,
+              updatedAt: Date.now(),
+            };
+          } else {
+            updated.unshift({
+              id: `pl-nav-${playlist.id}-${Date.now()}`,
+              name: playlist.name,
+              tracks: localRefs,
+              navidromeServerId: activeServer.id,
+              navidromePlaylistId: playlist.id,
+              updatedAt: Date.now(),
+            });
+          }
+          await saveLocalPlaylists(updated);
+        }
+        setDownloadNotice(`Downloaded ${okCount}/${tracksToDownload.length} tracks & saved local playlist "${playlist.name}"`);
+      } finally {
+        setDownloadingPlaylist(false);
+      }
+    },
+    [activeServer, performDownload],
+  );
+
+  const handleDownloadNavPlaylist = async () => {
+    if (!selectedNavPlaylist || navTracks.length === 0) return;
+    let existingCount = 0;
+    for (const tr of navTracks) {
+      const ext = (tr.formatLabel || 'flac').toLowerCase();
+      const baseName = `${tr.artist} - ${tr.title}.${ext}`;
+      const check = await checkLocalFileExists(baseName);
+      if (check.exists) existingCount++;
     }
-  }, []);
+    if (existingCount > 0) {
+      Alert.alert(
+        'Existing Files Found',
+        `${existingCount} of ${navTracks.length} files already exist in Music/HebigatRadio. How should duplicates be handled?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Save New Copies',
+            onPress: () => {
+              void runBatchPlaylistDownload(selectedNavPlaylist, navTracks, 'copy');
+            },
+          },
+          {
+            text: 'Overwrite Existing',
+            style: 'destructive',
+            onPress: () => {
+              void runBatchPlaylistDownload(selectedNavPlaylist, navTracks, 'overwrite');
+            },
+          },
+        ],
+      );
+    } else {
+      await runBatchPlaylistDownload(selectedNavPlaylist, navTracks, 'copy');
+    }
+  };
 
   useEffect(() => {
     void loadRemoteServers().then(setServers);
@@ -196,6 +359,10 @@ export default function RemoteDrawer() {
                 artist: server.name,
                 album: path.split(/[\\/]/).pop() || server.share || 'SMB Share',
                 uri: item.path,
+                fileSize: item.size,
+                mimeType: item.mimeType,
+                formatLabel: item.name.split('.').pop()?.toUpperCase(),
+                filePath: `//${server.hostOrUrl}/${server.share}/${item.path}`,
                 source: 'smb',
                 smbSource: {
                   host: server.hostOrUrl,
@@ -225,9 +392,12 @@ export default function RemoteDrawer() {
   const openServer = async (server: RemoteServerProfile) => {
     setActiveServer(server);
     setError(null);
+    setDownloadNotice(null);
     setEntries([]);
     setAlbums([]);
+    setNavPlaylists([]);
     setSelectedAlbum(null);
+    setSelectedNavPlaylist(null);
     setNavTracks([]);
     setCurrentPath('');
 
@@ -235,8 +405,12 @@ export default function RemoteDrawer() {
       setLoading(true);
       try {
         await pingNavidrome(server);
-        const list = await getNavidromeAlbums(server, 'newest', 40);
-        setAlbums(list);
+        const [albumList, plList] = await Promise.all([
+          getNavidromeAlbums(server, 'newest', 40),
+          getNavidromePlaylists(server).catch(() => []),
+        ]);
+        setAlbums(albumList);
+        setNavPlaylists(plList);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not connect to Navidrome');
       } finally {
@@ -250,6 +424,7 @@ export default function RemoteDrawer() {
   const handleOpenAlbum = async (album: NavidromeAlbum) => {
     if (!activeServer) return;
     setSelectedAlbum(album);
+    setSelectedNavPlaylist(null);
     setLoading(true);
     setError(null);
     try {
@@ -262,9 +437,26 @@ export default function RemoteDrawer() {
     }
   };
 
+  const handleOpenNavPlaylist = async (pl: NavidromePlaylist) => {
+    if (!activeServer) return;
+    setSelectedNavPlaylist(pl);
+    setSelectedAlbum(null);
+    setLoading(true);
+    setError(null);
+    try {
+      const tracks = await getNavidromePlaylistTracks(activeServer, pl.id);
+      setNavTracks(tracks);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load playlist tracks');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleNavSearch = async () => {
     if (!activeServer || !navSearch.trim()) return;
     setSelectedAlbum({ id: '__search__', name: `Search: "${navSearch.trim()}"`, artist: activeServer.name, songCount: 0 });
+    setSelectedNavPlaylist(null);
     setLoading(true);
     setError(null);
     try {
@@ -290,6 +482,7 @@ export default function RemoteDrawer() {
   };
 
   const filteredServers = servers.filter((s) => s.protocol === selectedProtocol);
+  const showingNavTrackList = Boolean(selectedAlbum || selectedNavPlaylist);
 
   return (
     <View style={{ gap: 12 }}>
@@ -301,8 +494,9 @@ export default function RemoteDrawer() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Pressable
               onPress={() => {
-                if (activeServer.protocol === 'navidrome' && selectedAlbum) {
+                if (activeServer.protocol === 'navidrome' && showingNavTrackList) {
                   setSelectedAlbum(null);
+                  setSelectedNavPlaylist(null);
                   setNavTracks([]);
                 } else if (activeServer.protocol !== 'navidrome' && currentPath) {
                   goParentDir();
@@ -314,8 +508,10 @@ export default function RemoteDrawer() {
             >
               <ChevronLeft size={16} color={colors.accent} />
               <Text className="font-mono" style={{ fontSize: 11, color: colors.accent }}>
-                {activeServer.protocol === 'navidrome' && selectedAlbum
-                  ? 'Albums'
+                {activeServer.protocol === 'navidrome' && showingNavTrackList
+                  ? selectedNavPlaylist
+                    ? 'Playlists'
+                    : 'Albums'
                   : currentPath
                     ? 'Up folder'
                     : 'Servers'}
@@ -346,11 +542,39 @@ export default function RemoteDrawer() {
 
           {/* NAVIDROME VIEW */}
           {activeServer.protocol === 'navidrome' && !loading ? (
-            selectedAlbum ? (
-              <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 15, fontWeight: '700', color: colors.ink }}>
-                  {selectedAlbum.name}
-                </Text>
+            showingNavTrackList ? (
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: colors.ink, flex: 1 }} numberOfLines={1}>
+                    {selectedNavPlaylist?.name || selectedAlbum?.name}
+                  </Text>
+                  {selectedNavPlaylist ? (
+                    <Pressable
+                      onPress={() => void handleDownloadNavPlaylist()}
+                      disabled={downloadingPlaylist || navTracks.length === 0}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        backgroundColor: colors.accent,
+                        opacity: downloadingPlaylist || navTracks.length === 0 ? 0.55 : 1,
+                      }}
+                    >
+                      {downloadingPlaylist ? (
+                        <ActivityIndicator size="small" color="#000" />
+                      ) : (
+                        <Download size={13} color="#000" />
+                      )}
+                      <Text className="font-mono" style={{ fontSize: 9, color: '#000', fontWeight: '700' }}>
+                        DOWNLOAD PLAYLIST
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+
                 {navTracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id;
                   const liked = isTrackLiked(track);
@@ -361,7 +585,7 @@ export default function RemoteDrawer() {
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 10,
+                        gap: 8,
                         padding: 10,
                         borderRadius: 10,
                         borderWidth: 1,
@@ -376,49 +600,49 @@ export default function RemoteDrawer() {
                         </Text>
                         <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
                           {track.artist}
+                          {track.formatLabel ? ` • ${track.formatLabel}` : ''}
+                          {track.durationMs ? ` • ${formatDuration(track.durationMs)}` : ''}
                         </Text>
                       </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                         {liked ? (
-                          <Heart size={13} color={colors.accent} fill={colors.accent} />
+                          <Heart size={12} color={colors.accent} fill={colors.accent} />
                         ) : null}
                         {track.userRating && track.userRating > 0 ? (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                            <Star size={11} color={colors.accent} fill={colors.accent} />
-                            <Text className="font-mono" style={{ fontSize: 10, color: colors.accent }}>
+                            <Star size={10} color={colors.accent} fill={colors.accent} />
+                            <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
                               {track.userRating}
                             </Text>
                           </View>
                         ) : null}
-                        <View style={{ alignItems: 'flex-end' }}>
-                          {track.formatLabel ? (
-                            <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
-                              {track.formatLabel}
-                            </Text>
-                          ) : null}
-                          {track.durationMs ? (
-                            <Text className="font-mono" style={{ fontSize: 10, color: colors.muted }}>
-                              {formatDuration(track.durationMs)}
-                            </Text>
-                          ) : null}
-                        </View>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            setInfoTrack(track);
+                          }}
+                          hitSlop={6}
+                          style={{ padding: 5, borderRadius: 6, backgroundColor: `${colors.ink}10` }}
+                        >
+                          <Info size={13} color={colors.muted} />
+                        </Pressable>
                         <Pressable
                           onPress={(e) => {
                             e.stopPropagation();
                             void handleDownloadTrack(track);
                           }}
                           disabled={Boolean(downloadingIds[track.id])}
-                          hitSlop={8}
+                          hitSlop={6}
                           accessibilityRole="button"
                           accessibilityLabel={`Download ${track.title}`}
-                          style={{ padding: 6, borderRadius: 8, backgroundColor: `${colors.ink}10` }}
+                          style={{ padding: 5, borderRadius: 6, backgroundColor: `${colors.ink}10` }}
                         >
                           {downloadingIds[track.id] ? (
                             <ActivityIndicator size="small" color={colors.accent} />
                           ) : downloadedIds[track.id] ? (
-                            <Check size={14} color={colors.accent} />
+                            <Check size={13} color={colors.accent} />
                           ) : (
-                            <Download size={14} color={colors.muted} />
+                            <Download size={13} color={colors.muted} />
                           )}
                         </Pressable>
                       </View>
@@ -428,6 +652,39 @@ export default function RemoteDrawer() {
               </View>
             ) : (
               <View style={{ gap: 10 }}>
+                {/* Navidrome Albums / Playlists Switcher */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(['albums', 'playlists'] as const).map((sec) => {
+                    const active = navSection === sec;
+                    return (
+                      <Pressable
+                        key={sec}
+                        onPress={() => setNavSection(sec)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 7,
+                          borderRadius: 8,
+                          alignItems: 'center',
+                          borderWidth: 1,
+                          borderColor: active ? colors.accent : colors.softBorder,
+                          backgroundColor: active ? `${colors.accent}20` : 'transparent',
+                        }}
+                      >
+                        <Text
+                          className="font-mono"
+                          style={{
+                            fontSize: 10,
+                            color: active ? colors.accent : colors.muted,
+                            fontWeight: active ? '700' : '400',
+                          }}
+                        >
+                          {sec === 'albums' ? `ALBUMS (${albums.length})` : `PLAYLISTS (${navPlaylists.length})`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <View
                     style={{
@@ -467,34 +724,71 @@ export default function RemoteDrawer() {
                   </Pressable>
                 </View>
 
-                <View style={{ gap: 6 }}>
-                  {albums.map((album) => (
-                    <Pressable
-                      key={album.id}
-                      onPress={() => void handleOpenAlbum(album)}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10,
-                        padding: 10,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: colors.softBorder,
-                        backgroundColor: `${colors.ink}06`,
-                      }}
-                    >
-                      <Music size={16} color={colors.accent} />
-                      <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: colors.ink }}>
-                          {album.name}
-                        </Text>
-                        <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
-                          {album.artist} • {album.songCount} tracks
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
+                {navSection === 'albums' ? (
+                  <View style={{ gap: 6 }}>
+                    {albums.map((album) => (
+                      <Pressable
+                        key={album.id}
+                        onPress={() => void handleOpenAlbum(album)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: 10,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: colors.softBorder,
+                          backgroundColor: `${colors.ink}06`,
+                        }}
+                      >
+                        <Music size={16} color={colors.accent} />
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: colors.ink }}>
+                            {album.name}
+                          </Text>
+                          <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
+                            {album.artist} • {album.songCount} tracks
+                          </Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={{ gap: 6 }}>
+                    {navPlaylists.length === 0 ? (
+                      <Text style={{ color: colors.muted, fontSize: 12, paddingVertical: 14 }}>
+                        No playlists found on this Navidrome server.
+                      </Text>
+                    ) : (
+                      navPlaylists.map((pl) => (
+                        <Pressable
+                          key={pl.id}
+                          onPress={() => void handleOpenNavPlaylist(pl)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: 10,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: colors.softBorder,
+                            backgroundColor: `${colors.ink}06`,
+                          }}
+                        >
+                          <ListMusic size={16} color={colors.accent} />
+                          <View style={{ flex: 1 }}>
+                            <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: colors.ink }}>
+                              {pl.name}
+                            </Text>
+                            <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
+                              {pl.songCount} tracks
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))
+                    )}
+                  </View>
+                )}
               </View>
             )
           ) : null}
@@ -529,7 +823,7 @@ export default function RemoteDrawer() {
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
-                      gap: 10,
+                      gap: 8,
                       padding: 10,
                       borderRadius: 10,
                       borderWidth: 1,
@@ -554,9 +848,9 @@ export default function RemoteDrawer() {
                       {entry.name}
                     </Text>
                     {!entry.isDirectory && entry.track ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                         {isTrackLiked(entry.track) ? (
-                          <Heart size={13} color={colors.accent} fill={colors.accent} />
+                          <Heart size={12} color={colors.accent} fill={colors.accent} />
                         ) : null}
                         <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
                           {entry.name.split('.').pop()?.toUpperCase() || ''}
@@ -564,20 +858,30 @@ export default function RemoteDrawer() {
                         <Pressable
                           onPress={(e) => {
                             e.stopPropagation();
+                            setInfoTrack(entry.track!);
+                          }}
+                          hitSlop={6}
+                          style={{ padding: 5, borderRadius: 6, backgroundColor: `${colors.ink}10` }}
+                        >
+                          <Info size={13} color={colors.muted} />
+                        </Pressable>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
                             void handleDownloadTrack(entry.track!, entry.name);
                           }}
                           disabled={Boolean(downloadingIds[entry.track.id])}
-                          hitSlop={8}
+                          hitSlop={6}
                           accessibilityRole="button"
                           accessibilityLabel={`Download ${entry.name}`}
-                          style={{ padding: 6, borderRadius: 8, backgroundColor: `${colors.ink}10` }}
+                          style={{ padding: 5, borderRadius: 6, backgroundColor: `${colors.ink}10` }}
                         >
                           {downloadingIds[entry.track.id] ? (
                             <ActivityIndicator size="small" color={colors.accent} />
                           ) : downloadedIds[entry.track.id] ? (
-                            <Check size={14} color={colors.accent} />
+                            <Check size={13} color={colors.accent} />
                           ) : (
-                            <Download size={14} color={colors.muted} />
+                            <Download size={13} color={colors.muted} />
                           )}
                         </Pressable>
                       </View>
@@ -836,6 +1140,8 @@ export default function RemoteDrawer() {
           )}
         </View>
       )}
+
+      <TrackInfoModal track={infoTrack} onClose={() => setInfoTrack(null)} />
     </View>
   );
 }

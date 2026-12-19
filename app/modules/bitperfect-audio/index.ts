@@ -50,6 +50,36 @@ export interface DownloadResult {
   folder: string;
 }
 
+export interface LocalFileCheckResult {
+  exists: boolean;
+  fileName: string;
+  uri: string | null;
+}
+
+export interface DeleteFileResult {
+  deleted: boolean;
+  error: string | null;
+}
+
+export interface AudioFileMetadata {
+  uri: string;
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  albumArtist?: string | null;
+  genre?: string | null;
+  year?: string | null;
+  trackNumber?: string | null;
+  composer?: string | null;
+  mimeType?: string | null;
+  codec?: string | null;
+  sampleRate?: number | null;
+  bitDepth?: number | null;
+  bitrateKbps?: number | null;
+  channels?: number | null;
+  durationMs?: number | null;
+}
+
 export interface SmbEntry {
   name: string;
   path: string;
@@ -178,6 +208,7 @@ export async function downloadHttpToMusic(params: {
   fileName: string;
   mimeType?: string;
   headers?: Record<string, string>;
+  conflictMode?: 'overwrite' | 'copy';
 }): Promise<DownloadResult> {
   if (!nativeMod) throw new Error('Download native module is not available');
   return nativeMod.downloadHttpToMusic(
@@ -185,6 +216,7 @@ export async function downloadHttpToMusic(params: {
     params.fileName,
     params.mimeType ?? '',
     params.headers ?? null,
+    params.conflictMode ?? 'copy',
   );
 }
 
@@ -197,18 +229,48 @@ export async function downloadSmbToMusic(params: {
   username?: string;
   password?: string;
   domain?: string;
+  conflictMode?: 'overwrite' | 'copy';
 }): Promise<DownloadResult> {
   if (!nativeMod) throw new Error('Download native module is not available');
-  return nativeMod.downloadSmbToMusic(
-    params.host,
-    params.port ?? 445,
-    params.share,
-    params.filePath,
-    params.fileName,
-    params.username ?? '',
-    params.password ?? '',
-    params.domain ?? '',
-  );
+  return nativeMod.downloadSmbToMusic({
+    host: params.host,
+    port: params.port ?? 445,
+    share: params.share,
+    filePath: params.filePath,
+    fileName: params.fileName,
+    username: params.username ?? '',
+    password: params.password ?? '',
+    domain: params.domain ?? '',
+    conflictMode: params.conflictMode ?? 'copy',
+  });
+}
+
+export async function checkLocalFileExists(fileName: string): Promise<LocalFileCheckResult> {
+  if (!nativeMod) return { exists: false, fileName, uri: null };
+  return nativeMod.checkLocalFileExists(fileName);
+}
+
+export async function deleteLocalFile(uri: string): Promise<DeleteFileResult> {
+  if (!nativeMod) return { deleted: false, error: 'Native module unavailable' };
+  return nativeMod.deleteLocalFile(uri);
+}
+
+export async function getFileMetadata(
+  uri: string,
+  headers?: Record<string, string>,
+): Promise<AudioFileMetadata> {
+  if (!nativeMod) return { uri };
+  return nativeMod.getFileMetadata(uri, headers ?? null);
+}
+
+export async function savePersistentSettings(json: string): Promise<boolean> {
+  if (!nativeMod) return false;
+  return nativeMod.savePersistentSettings(json);
+}
+
+export async function loadPersistentSettings(): Promise<string | null> {
+  if (!nativeMod) return null;
+  return nativeMod.loadPersistentSettings();
 }
 
 export function addPlaybackStateListener(

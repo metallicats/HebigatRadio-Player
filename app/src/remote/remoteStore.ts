@@ -1,11 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  ensureSettingsRestored,
+  mirrorAllSettingsToBackup,
+  SETTINGS_KEYS,
+} from './persistentSettings';
 import type { RemoteServerProfile } from './types';
 
-const STORAGE_KEY = '@hebigatradio/remote-servers-v1';
-
 export async function loadRemoteServers(): Promise<RemoteServerProfile[]> {
+  await ensureSettingsRestored();
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const raw = await AsyncStorage.getItem(SETTINGS_KEYS.SERVERS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -15,5 +19,6 @@ export async function loadRemoteServers(): Promise<RemoteServerProfile[]> {
 }
 
 export async function saveRemoteServers(servers: RemoteServerProfile[]): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(servers));
+  await AsyncStorage.setItem(SETTINGS_KEYS.SERVERS_KEY, JSON.stringify(servers));
+  void mirrorAllSettingsToBackup();
 }

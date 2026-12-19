@@ -96,24 +96,70 @@ class BitPerfectAudioModule : Module() {
             SmbProxyServer.startStreamProxy(params, filePath)
         }
 
-        AsyncFunction("downloadHttpToMusic") { url: String, fileName: String, mimeType: String, headers: Map<String, String>? ->
+        AsyncFunction("downloadHttpToMusic") { url: String, fileName: String, mimeType: String, headers: Map<String, String>?, conflictMode: String? ->
             val ctx = appContext.reactContext?.applicationContext
                 ?: throw IllegalStateException("Android context unavailable")
-            RemoteFileDownloader.downloadHttpToMusic(ctx, url, fileName, mimeType, headers ?: emptyMap())
+            RemoteFileDownloader.downloadHttpToMusic(
+                ctx,
+                url,
+                fileName,
+                mimeType,
+                headers ?: emptyMap(),
+                conflictMode ?: "copy"
+            )
         }
 
-        AsyncFunction("downloadSmbToMusic") { host: String, port: Int, share: String, filePath: String, fileName: String, username: String, password: String, domain: String ->
+        AsyncFunction("downloadSmbToMusic") { options: Map<String, Any?> ->
             val ctx = appContext.reactContext?.applicationContext
                 ?: throw IllegalStateException("Android context unavailable")
+            val host = (options["host"] as? String).orEmpty().trim()
+            val port = (options["port"] as? Number)?.toInt()?.takeIf { it > 0 } ?: 445
+            val share = (options["share"] as? String).orEmpty().trim().trim('\\', '/')
+            val filePath = (options["filePath"] as? String).orEmpty()
+            val fileName = (options["fileName"] as? String).orEmpty()
+            val username = (options["username"] as? String).orEmpty()
+            val password = (options["password"] as? String).orEmpty()
+            val domain = (options["domain"] as? String).orEmpty()
+            val conflictMode = (options["conflictMode"] as? String) ?: "copy"
             val params = SmbConfigParams(
-                host = host.trim(),
-                port = if (port > 0) port else 445,
-                share = share.trim().trim('\\', '/'),
+                host = host,
+                port = port,
+                share = share,
                 username = username,
                 password = password,
                 domain = domain
             )
-            RemoteFileDownloader.downloadSmbToMusic(ctx, params, filePath, fileName)
+            RemoteFileDownloader.downloadSmbToMusic(ctx, params, filePath, fileName, conflictMode)
+        }
+
+        AsyncFunction("checkLocalFileExists") { fileName: String ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            RemoteFileDownloader.checkLocalFileExists(ctx, fileName)
+        }
+
+        AsyncFunction("deleteLocalFile") { uri: String ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            RemoteFileDownloader.deleteLocalFile(ctx, uri)
+        }
+
+        AsyncFunction("getFileMetadata") { uri: String, headers: Map<String, String>? ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            RemoteFileDownloader.getFileMetadata(ctx, uri, headers ?: emptyMap())
+        }
+
+        AsyncFunction("savePersistentSettings") { json: String ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            SettingsBackupStore.saveSettingsJson(ctx, json)
+        }
+
+        AsyncFunction("loadPersistentSettings") {
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            SettingsBackupStore.loadSettingsJson(ctx)
         }
 
         OnDestroy {
