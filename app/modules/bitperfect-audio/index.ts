@@ -78,6 +78,10 @@ export interface AudioFileMetadata {
   bitrateKbps?: number | null;
   channels?: number | null;
   durationMs?: number | null;
+  replayGainTrackGain?: string | null;
+  replayGainAlbumGain?: string | null;
+  replayGainTrackPeak?: string | null;
+  replayGainAlbumPeak?: string | null;
 }
 
 export interface SmbEntry {

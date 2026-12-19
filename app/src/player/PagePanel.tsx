@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Keyboard, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -16,6 +16,20 @@ export interface PagePanelProps {
 export default function PagePanel({ title, sub, children, topInset, bottomInset }: PagePanelProps) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   return (
     <ScrollView
@@ -23,10 +37,11 @@ export default function PagePanel({ title, sub, children, topInset, bottomInset 
       contentContainerStyle={{
         paddingHorizontal: 16,
         paddingTop: (topInset || insets.top) + 18,
-        paddingBottom: (bottomInset || insets.bottom) + 18,
+        paddingBottom: (bottomInset || insets.bottom) + 18 + keyboardHeight,
       }}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <View
         style={{

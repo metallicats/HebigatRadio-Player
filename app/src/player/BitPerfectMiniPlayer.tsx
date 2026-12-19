@@ -336,43 +336,28 @@ function PlayingCassetteCover({
         />
       ))}
 
-      {/* Main cassette label with visible album cover art */}
+      {/* Main cassette sticker label (header separated cleanly from fitted album cover) */}
       <View
         style={{
           flex: 1,
           borderRadius: 7,
           overflow: 'hidden',
           borderWidth: 1,
-          borderColor: 'rgba(255,255,255,0.18)',
-          backgroundColor: colors.field,
-          justifyContent: 'space-between',
+          borderColor: 'rgba(255,255,255,0.20)',
+          backgroundColor: '#12141a',
         }}
       >
-        {uri ? (
-          <Image
-            source={{ uri, headers }}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-            contentFit="cover"
-            transition={250}
-          />
-        ) : (
-          <LinearGradient
-            colors={['#2a2d38', '#15171d', '#313545']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ position: 'absolute', inset: 0 }}
-          />
-        )}
-
-        {/* Top cassette label header strip */}
+        {/* Solid top printed cassette header strip — no artwork bleeding behind title */}
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 8,
-            paddingVertical: 4,
-            backgroundColor: 'rgba(12,14,18,0.72)',
+            paddingVertical: 5,
+            backgroundColor: '#101218',
+            borderBottomWidth: 1,
+            borderBottomColor: 'rgba(255,255,255,0.16)',
           }}
         >
           <Text className="font-mono" style={{ fontSize: 8, color: colors.accent, letterSpacing: 1 }}>
@@ -381,47 +366,86 @@ function PlayingCassetteCover({
           <Text
             className="font-mono"
             numberOfLines={1}
-            style={{ fontSize: 8, color: 'rgba(255,255,255,0.85)', maxWidth: 110 }}
+            style={{ fontSize: 8, color: 'rgba(255,255,255,0.9)', maxWidth: 112 }}
           >
             {title || 'HEBIGAT'}
           </Text>
         </View>
 
-        {/* Central translucent tape reel window */}
+        {/* Rectangular cassette label body where album cover fits cleanly */}
         <View
           style={{
-            marginHorizontal: 18,
-            marginBottom: 10,
-            height: 48,
-            borderRadius: 24,
-            backgroundColor: 'rgba(10,12,16,0.72)',
-            borderWidth: 1.5,
-            borderColor: 'rgba(255,255,255,0.32)',
-            flexDirection: 'row',
+            flex: 1,
+            overflow: 'hidden',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 10,
+            justifyContent: 'center',
+            backgroundColor: colors.field,
           }}
         >
-          <Reel />
+          {uri ? (
+            <Image
+              source={{ uri, headers }}
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+              contentFit="cover"
+              transition={250}
+            />
+          ) : (
+            <LinearGradient
+              colors={['#2a2d38', '#15171d', '#313545']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+          )}
+
+          {/* Subtle translucent cassette label sheen */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(8,10,14,0.22)',
+            }}
+          />
+
+          {/* Central recessed tape reel window */}
           <View
             style={{
-              flex: 1,
-              height: 16,
-              marginHorizontal: 8,
-              borderRadius: 3,
-              backgroundColor: 'rgba(30,22,18,0.85)',
-              borderWidth: 1,
-              borderColor: 'rgba(255,255,255,0.16)',
-              justifyContent: 'center',
+              width: '84%',
+              height: 46,
+              borderRadius: 23,
+              backgroundColor: 'rgba(10,12,16,0.82)',
+              borderWidth: 1.5,
+              borderColor: 'rgba(255,255,255,0.34)',
+              flexDirection: 'row',
               alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 8,
             }}
           >
-            <Text className="font-mono" style={{ fontSize: 7, color: live ? colors.accent : 'rgba(255,255,255,0.5)' }}>
-              {live ? '▶ TAPE' : '❚❚ PAUSE'}
-            </Text>
+            <Reel />
+            <View
+              style={{
+                flex: 1,
+                height: 16,
+                marginHorizontal: 7,
+                borderRadius: 3,
+                backgroundColor: 'rgba(30,22,18,0.9)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.18)',
+                justifyContent: 'center',
+                alignItems: 'center',
+              }}
+            >
+              <Text className="font-mono" style={{ fontSize: 7, color: live ? colors.accent : 'rgba(255,255,255,0.65)' }}>
+                {live ? '▶ TAPE' : '❚❚ PAUSED'}
+              </Text>
+            </View>
+            <Reel />
           </View>
-          <Reel />
         </View>
       </View>
 

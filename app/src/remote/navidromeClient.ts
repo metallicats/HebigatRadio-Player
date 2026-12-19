@@ -202,6 +202,14 @@ function mapSong(server: RemoteServerProfile, s: any): PlayableTrack {
     trackNumber: s.track ? String(s.track) : undefined,
     mimeType: s.contentType ? String(s.contentType) : undefined,
     filePath: s.path ? String(s.path) : undefined,
+    replayGainTrackGain:
+      s.replayGain?.trackGain !== undefined ? `${Number(s.replayGain.trackGain).toFixed(2)} dB` : undefined,
+    replayGainAlbumGain:
+      s.replayGain?.albumGain !== undefined ? `${Number(s.replayGain.albumGain).toFixed(2)} dB` : undefined,
+    replayGainTrackPeak:
+      s.replayGain?.trackPeak !== undefined ? String(s.replayGain.trackPeak) : undefined,
+    replayGainAlbumPeak:
+      s.replayGain?.albumPeak !== undefined ? String(s.replayGain.albumPeak) : undefined,
     source: 'navidrome',
   };
 }

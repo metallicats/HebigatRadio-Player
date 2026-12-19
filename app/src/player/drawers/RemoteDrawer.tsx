@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   Disc3,
   Download,
+  Edit3,
   Folder,
   HardDrive,
   Heart,
@@ -69,6 +70,7 @@ export default function RemoteDrawer() {
   const [servers, setServers] = useState<RemoteServerProfile[]>([]);
   const [selectedProtocol, setSelectedProtocol] = useState<RemoteProtocol>('navidrome');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingServerId, setEditingServerId] = useState<string | null>(null);
 
   // Add server form state
   const [nameInput, setNameInput] = useState('');
@@ -289,6 +291,33 @@ export default function RemoteDrawer() {
     await saveRemoteServers(next);
   };
 
+  const resetServerForm = () => {
+    setEditingServerId(null);
+    setNameInput('');
+    setHostInput('');
+    setPortInput('445');
+    setShareInput('');
+    setDomainInput('');
+    setUserInput('');
+    setPassInput('');
+    setShowAddForm(false);
+    setError(null);
+  };
+
+  const handleStartEditServer = (srv: RemoteServerProfile) => {
+    setSelectedProtocol(srv.protocol);
+    setEditingServerId(srv.id);
+    setNameInput(srv.name);
+    setHostInput(srv.hostOrUrl);
+    setPortInput(String(srv.port ?? 445));
+    setShareInput(srv.share ?? '');
+    setDomainInput(srv.domain ?? '');
+    setUserInput(srv.username ?? '');
+    setPassInput(srv.password ?? '');
+    setError(null);
+    setShowAddForm(true);
+  };
+
   const handleAddServer = async () => {
     const cleanHost = hostInput.trim();
     if (!cleanHost) {
@@ -301,7 +330,7 @@ export default function RemoteDrawer() {
     }
 
     const profile: RemoteServerProfile = {
-      id: `${selectedProtocol}-${Date.now()}`,
+      id: editingServerId || `${selectedProtocol}-${Date.now()}`,
       protocol: selectedProtocol,
       name: nameInput.trim() || cleanHost,
       hostOrUrl: cleanHost,
@@ -313,14 +342,12 @@ export default function RemoteDrawer() {
     };
 
     setError(null);
-    await persistServers([...servers, profile]);
-    setNameInput('');
-    setHostInput('');
-    setShareInput('');
-    setDomainInput('');
-    setUserInput('');
-    setPassInput('');
-    setShowAddForm(false);
+    if (editingServerId) {
+      await persistServers(servers.map((s) => (s.id === editingServerId ? profile : s)));
+    } else {
+      await persistServers([...servers, profile]);
+    }
+    resetServerForm();
   };
 
   const handleDeleteServer = async (id: string) => {
@@ -931,7 +958,14 @@ export default function RemoteDrawer() {
           </View>
 
           <Pressable
-            onPress={() => setShowAddForm((v) => !v)}
+            onPress={() => {
+              if (showAddForm) {
+                resetServerForm();
+              } else {
+                setEditingServerId(null);
+                setShowAddForm(true);
+              }
+            }}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -946,7 +980,11 @@ export default function RemoteDrawer() {
           >
             <Plus size={15} color={colors.accent} />
             <Text className="font-mono" style={{ fontSize: 11, color: colors.accent, fontWeight: '700' }}>
-              {showAddForm ? 'CLOSE FORM' : `ADD ${selectedProtocol.toUpperCase()} SERVER`}
+              {showAddForm
+                ? editingServerId
+                  ? 'CANCEL EDIT'
+                  : 'CLOSE FORM'
+                : `ADD ${selectedProtocol.toUpperCase()} SERVER`}
             </Text>
           </Pressable>
 
@@ -1087,7 +1125,7 @@ export default function RemoteDrawer() {
                 }}
               >
                 <Text className="font-mono" style={{ fontSize: 11, color: '#000', fontWeight: '700' }}>
-                  SAVE SERVER
+                  {editingServerId ? 'UPDATE SERVER' : 'SAVE SERVER'}
                 </Text>
               </Pressable>
             </View>
@@ -1130,6 +1168,9 @@ export default function RemoteDrawer() {
                         {srv.share ? ` / ${srv.share}` : ''}
                       </Text>
                     </View>
+                  </Pressable>
+                  <Pressable onPress={() => handleStartEditServer(srv)} hitSlop={8} style={{ padding: 6 }}>
+                    <Edit3 size={15} color={colors.accent} />
                   </Pressable>
                   <Pressable onPress={() => void handleDeleteServer(srv.id)} hitSlop={8} style={{ padding: 6 }}>
                     <Trash2 size={15} color={colors.muted} />

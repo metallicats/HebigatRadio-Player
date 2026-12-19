@@ -1,10 +1,16 @@
 package com.didaskitchen.hebigatradio.bitperfect
 
+import android.app.Activity
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class BitPerfectAudioModule : Module() {
     private var engine: BitPerfectAudioEngine? = null
+    private var pendingDeletePromise: Promise? = null
 
     private fun getEngine(): BitPerfectAudioEngine {
         val existing = engine
@@ -138,10 +144,62 @@ class BitPerfectAudioModule : Module() {
             RemoteFileDownloader.checkLocalFileExists(ctx, fileName)
         }
 
-        AsyncFunction("deleteLocalFile") { uri: String ->
+        AsyncFunction("deleteLocalFile") { uriString: String, promise: Promise ->
             val ctx = appContext.reactContext?.applicationContext
-                ?: throw IllegalStateException("Android context unavailable")
-            RemoteFileDownloader.deleteLocalFile(ctx, uri)
+            if (ctx == null) {
+                promise.resolve(mapOf("deleted" to false, "error" to "Android context unavailable"))
+                return@AsyncFunction
+            }
+            // 1. Try direct deletion first (succeeds immediately for files created by this app)
+            val direct = RemoteFileDownloader.deleteLocalFile(ctx, uriString)
+            if (direct["deleted"] == true) {
+                promise.resolve(direct)
+                return@AsyncFunction
+            }
+            // 2. On Android 11+ (API 30+), launch the system MediaStore.createDeleteRequest dialog
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && uriString.startsWith("content://")) {
+                val activity = appContext.currentActivity
+                if (activity != null) {
+                    try {
+                        val pendingIntent = MediaStore.createDeleteRequest(
+                            ctx.contentResolver,
+                            listOf(Uri.parse(uriString))
+                        )
+                        pendingDeletePromise?.resolve(
+                            mapOf("deleted" to false, "error" to "Previous delete request superseded")
+                        )
+                        pendingDeletePromise = promise
+                        activity.startIntentSenderForResult(
+                            pendingIntent.intentSender,
+                            DELETE_REQUEST_CODE,
+                            null,
+                            0,
+                            0,
+                            0
+                        )
+                        return@AsyncFunction
+                    } catch (e: Exception) {
+                        pendingDeletePromise = null
+                        promise.resolve(
+                            mapOf("deleted" to false, "error" to (e.message ?: "Delete request failed"))
+                        )
+                        return@AsyncFunction
+                    }
+                }
+            }
+            promise.resolve(direct)
+        }
+
+        OnActivityResult { _, payload ->
+            if (payload.requestCode == DELETE_REQUEST_CODE) {
+                val p = pendingDeletePromise
+                pendingDeletePromise = null
+                if (payload.resultCode == Activity.RESULT_OK) {
+                    p?.resolve(mapOf("deleted" to true, "error" to null))
+                } else {
+                    p?.resolve(mapOf("deleted" to false, "error" to "Delete cancelled by user"))
+                }
+            }
         }
 
         AsyncFunction("getFileMetadata") { uri: String, headers: Map<String, String>? ->
@@ -166,6 +224,10 @@ class BitPerfectAudioModule : Module() {
             runCatching { engine?.stop() }
             SmbProxyServer.stopProxy()
         }
+    }
+
+    companion object {
+        private const val DELETE_REQUEST_CODE = 0x5B41
     }
 
     private fun statusToMap(s: PlaybackStatus): Map<String, Any?> = mapOf(

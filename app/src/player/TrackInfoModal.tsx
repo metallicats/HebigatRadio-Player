@@ -1,6 +1,6 @@
 import { X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type AudioFileMetadata,
   getFileMetadata,
@@ -49,7 +49,6 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
       setMeta(null);
       return;
     }
-    // Probe native MediaExtractor/MediaMetadataRetriever for local, WebDAV, and Navidrome URIs
     if (track.source === 'smb' && !track.uri.startsWith('http://')) {
       setMeta(null);
       return;
@@ -78,6 +77,11 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
   const channels = meta?.channels || track.channels || liveSpecs?.channels || null;
   const codec = meta?.codec || meta?.mimeType || track.mimeType || liveSpecs?.mimeType || track.formatLabel || null;
 
+  const rgTrackGain = meta?.replayGainTrackGain || track.replayGainTrackGain || null;
+  const rgAlbumGain = meta?.replayGainAlbumGain || track.replayGainAlbumGain || null;
+  const rgTrackPeak = meta?.replayGainTrackPeak || track.replayGainTrackPeak || null;
+  const rgAlbumPeak = meta?.replayGainAlbumPeak || track.replayGainAlbumPeak || null;
+
   const rows: { label: string; value: string }[] = [];
   const push = (label: string, value?: string | number | null) => {
     if (value !== undefined && value !== null && String(value).trim() !== '') {
@@ -100,13 +104,19 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
   push('Channels', channels ? `${channels} (${channels === 1 ? 'Mono' : channels === 2 ? 'Stereo' : `${channels}ch`})` : null);
   push('Duration', formatDuration(meta?.durationMs || track.durationMs));
   push('File Size', formatBytes(track.fileSize));
+  push('ReplayGain Track Gain', rgTrackGain);
+  push('ReplayGain Album Gain', rgAlbumGain);
+  push('ReplayGain Track Peak', rgTrackPeak);
+  push('ReplayGain Album Peak', rgAlbumPeak);
+  if (!rgTrackGain && !rgAlbumGain && !rgTrackPeak && !rgAlbumPeak) {
+    push('ReplayGain', 'Not tagged');
+  }
   push('Source', track.source.toUpperCase());
   push('Path / URI', track.filePath || track.smbSource?.filePath || track.uri);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        onPress={onClose}
+      <View
         style={{
           flex: 1,
           backgroundColor: 'rgba(0,0,0,0.68)',
@@ -114,14 +124,16 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
           padding: 20,
         }}
       >
-        <Pressable
-          onPress={(e) => e.stopPropagation()}
+        {/* Sibling backdrop Pressable so it NEVER steals ScrollView gestures inside the modal */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+
+        <View
           style={{
             backgroundColor: colors.bg,
             borderRadius: 14,
             borderWidth: 1,
             borderColor: colors.softBorder,
-            maxHeight: '80%',
+            maxHeight: '82%',
             padding: 16,
             gap: 12,
           }}
@@ -144,12 +156,17 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <ActivityIndicator size="small" color={colors.accent} />
               <Text className="font-mono" style={{ fontSize: 10, color: colors.muted }}>
-                Reading embedded audio tags...
+                Reading embedded audio & ReplayGain tags...
               </Text>
             </View>
           ) : null}
 
-          <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
+            showsVerticalScrollIndicator
+            nestedScrollEnabled
+          >
             {rows.map((r) => (
               <View
                 key={r.label}
@@ -168,8 +185,8 @@ export default function TrackInfoModal({ track, liveSpecs, onClose }: TrackInfoM
               </View>
             ))}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }

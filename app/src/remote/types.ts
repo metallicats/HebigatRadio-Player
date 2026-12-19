@@ -60,6 +60,10 @@ export interface PlayableTrack {
   trackNumber?: string;
   mimeType?: string;
   filePath?: string;
+  replayGainTrackGain?: string;
+  replayGainAlbumGain?: string;
+  replayGainTrackPeak?: string;
+  replayGainAlbumPeak?: string;
   source: 'local' | 'navidrome' | 'smb' | 'webdav';
   smbSource?: {
     host: string;

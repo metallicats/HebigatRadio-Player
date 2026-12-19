@@ -149,7 +149,55 @@ internal object RemoteFileDownloader {
         } finally {
             runCatching { extractor.release() }
         }
+
+        // Parse ReplayGain tags (FLAC/OGG Vorbis comments, ID3v2 TXXX, MP4 freeform)
+        if (uriString.startsWith("content://") || uriString.startsWith("file://") || uriString.startsWith("/")) {
+            val rg = readReplayGainTags(context, uriString)
+            result.putAll(rg)
+        }
         return result
+    }
+
+    private fun readReplayGainTags(context: Context, uriString: String): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        try {
+            val bytes = if (uriString.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriString))?.use { it.readUpTo(131_072) }
+            } else {
+                val path = if (uriString.startsWith("file://")) Uri.parse(uriString).path ?: uriString else uriString
+                File(path).inputStream().use { it.readUpTo(131_072) }
+            } ?: return out
+
+            // Decode as ISO-8859-1 so byte offsets stay 1:1 and ASCII tag keys/values are preserved.
+            val text = String(bytes, Charsets.ISO_8859_1)
+            val tagPatterns = listOf(
+                "replayGainTrackGain" to Regex("(?i)REPLAYGAIN_TRACK_GAIN[=\\x00\\x01\\x03 ]+([+-]?\\d+(?:\\.\\d+)?(?:\\s*dB)?)"),
+                "replayGainAlbumGain" to Regex("(?i)REPLAYGAIN_ALBUM_GAIN[=\\x00\\x01\\x03 ]+([+-]?\\d+(?:\\.\\d+)?(?:\\s*dB)?)"),
+                "replayGainTrackPeak" to Regex("(?i)REPLAYGAIN_TRACK_PEAK[=\\x00\\x01\\x03 ]+(\\d+(?:\\.\\d+)?)"),
+                "replayGainAlbumPeak" to Regex("(?i)REPLAYGAIN_ALBUM_PEAK[=\\x00\\x01\\x03 ]+(\\d+(?:\\.\\d+)?)")
+            )
+            for ((key, regex) in tagPatterns) {
+                val match = regex.find(text)
+                val value = match?.groupValues?.getOrNull(1)?.trim()
+                if (!value.isNullOrEmpty()) {
+                    out[key] = value
+                }
+            }
+        } catch (_: Exception) {
+            // Best-effort tag scan
+        }
+        return out
+    }
+
+    private fun InputStream.readUpTo(maxBytes: Int): ByteArray {
+        val buf = ByteArray(maxBytes)
+        var total = 0
+        while (total < maxBytes) {
+            val n = read(buf, total, maxBytes - total)
+            if (n <= 0) break
+            total += n
+        }
+        return if (total == maxBytes) buf else buf.copyOf(total)
     }
 
     fun downloadHttpToMusic(
