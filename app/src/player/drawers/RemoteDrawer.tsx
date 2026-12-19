@@ -1,6 +1,8 @@
 import {
+  Check,
   ChevronLeft,
   Disc3,
+  Download,
   Folder,
   HardDrive,
   Heart,
@@ -13,7 +15,11 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
-import { smbList } from '../../../modules/bitperfect-audio';
+import {
+  downloadHttpToMusic,
+  downloadSmbToMusic,
+  smbList,
+} from '../../../modules/bitperfect-audio';
 import { useBitPerfectPlayer } from '@/hooks/useBitPerfectPlayer';
 import BitPerfectMiniPlayer from '@/player/BitPerfectMiniPlayer';
 import {
@@ -78,6 +84,38 @@ export default function RemoteDrawer() {
   const [selectedAlbum, setSelectedAlbum] = useState<NavidromeAlbum | null>(null);
   const [navTracks, setNavTracks] = useState<PlayableTrack[]>([]);
   const [navSearch, setNavSearch] = useState('');
+
+  // Download state per track id
+  const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
+  const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+
+  const handleDownloadTrack = useCallback(async (track: PlayableTrack, suggestedFileName?: string) => {
+    setDownloadingIds((prev) => ({ ...prev, [track.id]: true }));
+    setDownloadNotice(null);
+    setError(null);
+    try {
+      const ext = (track.formatLabel || suggestedFileName?.split('.').pop() || 'flac').toLowerCase();
+      const baseName = suggestedFileName || `${track.artist} - ${track.title}.${ext}`;
+      const result =
+        track.source === 'smb' && track.smbSource
+          ? await downloadSmbToMusic({
+              ...track.smbSource,
+              fileName: baseName,
+            })
+          : await downloadHttpToMusic({
+              url: track.uri,
+              fileName: baseName,
+              headers: track.headers,
+            });
+      setDownloadedIds((prev) => ({ ...prev, [track.id]: true }));
+      setDownloadNotice(`Saved "${result.fileName}" to ${result.folder}`);
+    } catch (e) {
+      setError(e instanceof Error ? `Download failed: ${e.message}` : 'Download failed');
+    } finally {
+      setDownloadingIds((prev) => ({ ...prev, [track.id]: false }));
+    }
+  }, []);
 
   useEffect(() => {
     void loadRemoteServers().then(setServers);
@@ -294,6 +332,12 @@ export default function RemoteDrawer() {
             </Text>
           ) : null}
 
+          {downloadNotice ? (
+            <Text className="font-mono" style={{ fontSize: 11, color: colors.accent }}>
+              ✓ {downloadNotice}
+            </Text>
+          ) : null}
+
           {loading ? (
             <View style={{ paddingVertical: 24, alignItems: 'center' }}>
               <ActivityIndicator color={colors.accent} />
@@ -358,6 +402,25 @@ export default function RemoteDrawer() {
                             </Text>
                           ) : null}
                         </View>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleDownloadTrack(track);
+                          }}
+                          disabled={Boolean(downloadingIds[track.id])}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Download ${track.title}`}
+                          style={{ padding: 6, borderRadius: 8, backgroundColor: `${colors.ink}10` }}
+                        >
+                          {downloadingIds[track.id] ? (
+                            <ActivityIndicator size="small" color={colors.accent} />
+                          ) : downloadedIds[track.id] ? (
+                            <Check size={14} color={colors.accent} />
+                          ) : (
+                            <Download size={14} color={colors.muted} />
+                          )}
+                        </Pressable>
                       </View>
                     </Pressable>
                   );
@@ -490,14 +553,33 @@ export default function RemoteDrawer() {
                     >
                       {entry.name}
                     </Text>
-                    {!entry.isDirectory ? (
+                    {!entry.isDirectory && entry.track ? (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        {entry.track && isTrackLiked(entry.track) ? (
+                        {isTrackLiked(entry.track) ? (
                           <Heart size={13} color={colors.accent} fill={colors.accent} />
                         ) : null}
                         <Text className="font-mono" style={{ fontSize: 9, color: colors.accent }}>
                           {entry.name.split('.').pop()?.toUpperCase() || ''}
                         </Text>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleDownloadTrack(entry.track!, entry.name);
+                          }}
+                          disabled={Boolean(downloadingIds[entry.track.id])}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Download ${entry.name}`}
+                          style={{ padding: 6, borderRadius: 8, backgroundColor: `${colors.ink}10` }}
+                        >
+                          {downloadingIds[entry.track.id] ? (
+                            <ActivityIndicator size="small" color={colors.accent} />
+                          ) : downloadedIds[entry.track.id] ? (
+                            <Check size={14} color={colors.accent} />
+                          ) : (
+                            <Download size={14} color={colors.muted} />
+                          )}
+                        </Pressable>
                       </View>
                     ) : null}
                   </Pressable>

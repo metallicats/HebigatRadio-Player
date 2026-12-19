@@ -40,6 +40,7 @@ class BitPerfectAudioModule : Module() {
             mapOf(
                 "outputDeviceName" to info.outputDeviceName,
                 "isUsbDac" to info.isUsbDac,
+                "isBluetooth" to info.isBluetooth,
                 "supportsBitPerfectApi" to info.supportsBitPerfectApi,
                 "supportedSampleRates" to info.supportedSampleRates
             )
@@ -94,6 +95,26 @@ class BitPerfectAudioModule : Module() {
             SmbProxyServer.startStreamProxy(params, filePath)
         }
 
+        AsyncFunction("downloadHttpToMusic") { url: String, fileName: String, mimeType: String, headers: Map<String, String>? ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            RemoteFileDownloader.downloadHttpToMusic(ctx, url, fileName, mimeType, headers ?: emptyMap())
+        }
+
+        AsyncFunction("downloadSmbToMusic") { host: String, port: Int, share: String, filePath: String, fileName: String, username: String, password: String, domain: String ->
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            val params = SmbConfigParams(
+                host = host.trim(),
+                port = if (port > 0) port else 445,
+                share = share.trim().trim('\\', '/'),
+                username = username,
+                password = password,
+                domain = domain
+            )
+            RemoteFileDownloader.downloadSmbToMusic(ctx, params, filePath, fileName)
+        }
+
         OnDestroy {
             runCatching { engine?.stop() }
             SmbProxyServer.stopProxy()
@@ -112,6 +133,7 @@ class BitPerfectAudioModule : Module() {
         "mimeType" to s.mimeType,
         "outputDeviceName" to s.outputDeviceName,
         "isUsbDac" to s.isUsbDac,
+        "isBluetooth" to s.isBluetooth,
         "isBitPerfect" to s.isBitPerfect,
         "evidenceLevel" to s.evidenceLevel,
         "error" to s.error

@@ -22,6 +22,7 @@ import kotlin.concurrent.thread
 internal data class AudioRouteInfo(
     val outputDeviceName: String,
     val isUsbDac: Boolean,
+    val isBluetooth: Boolean,
     val supportsBitPerfectApi: Boolean,
     val supportedSampleRates: List<Int>
 )
@@ -38,8 +39,9 @@ internal data class PlaybackStatus(
     val mimeType: String,
     val outputDeviceName: String,
     val isUsbDac: Boolean,
+    val isBluetooth: Boolean,
     val isBitPerfect: Boolean,
-    val evidenceLevel: String, // "bit_perfect_usb" | "direct_pcm" | "android_mixer" | "idle"
+    val evidenceLevel: String, // "bit_perfect_usb" | "bit_perfect_bt" | "direct_pcm" | "android_mixer" | "idle"
     val error: String? = null
 )
 
@@ -79,6 +81,7 @@ internal class BitPerfectAudioEngine(
         mimeType = "",
         outputDeviceName = getAudioRouteInfo().outputDeviceName,
         isUsbDac = getAudioRouteInfo().isUsbDac,
+        isBluetooth = getAudioRouteInfo().isBluetooth,
         isBitPerfect = false,
         evidenceLevel = "idle"
     )
@@ -88,12 +91,12 @@ internal class BitPerfectAudioEngine(
     fun getAudioRouteInfo(): AudioRouteInfo {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val usbDevice = outputs.firstOrNull { isUsbAudioDevice(it) }
+        val btDevice = outputs.firstOrNull { isBluetoothAudioDevice(it) }
         val activeDevice = usbDevice
+            ?: btDevice
             ?: outputs.firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
             }
             ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             ?: outputs.firstOrNull()
@@ -102,7 +105,7 @@ internal class BitPerfectAudioEngine(
             ?: when (activeDevice?.type) {
                 AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB DAC"
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headphones"
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth Audio"
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth Audio"
                 else -> "Phone Speaker"
             }
 
@@ -110,7 +113,8 @@ internal class BitPerfectAudioEngine(
         return AudioRouteInfo(
             outputDeviceName = name,
             isUsbDac = usbDevice != null,
-            supportsBitPerfectApi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && usbDevice != null,
+            isBluetooth = usbDevice == null && btDevice != null,
+            supportsBitPerfectApi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && (usbDevice != null || btDevice != null),
             supportedSampleRates = rates
         )
     }
@@ -131,6 +135,7 @@ internal class BitPerfectAudioEngine(
                 durationMs = 0L,
                 outputDeviceName = route.outputDeviceName,
                 isUsbDac = route.isUsbDac,
+                isBluetooth = route.isBluetooth,
                 isBitPerfect = false,
                 evidenceLevel = "idle",
                 error = null
@@ -179,6 +184,7 @@ internal class BitPerfectAudioEngine(
                 mimeType = "",
                 outputDeviceName = route.outputDeviceName,
                 isUsbDac = route.isUsbDac,
+                isBluetooth = route.isBluetooth,
                 isBitPerfect = false,
                 evidenceLevel = "idle"
             )
@@ -201,7 +207,9 @@ internal class BitPerfectAudioEngine(
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
         var track: AudioTrack? = null
-        var usbDevice: AudioDeviceInfo? = null
+        var preferredDevice: AudioDeviceInfo? = null
+        var isUsbRoute = false
+        var isBtRoute = false
         var audioAttrs: AudioAttributes? = null
         var completedNaturally = false
 
@@ -261,13 +269,17 @@ internal class BitPerfectAudioEngine(
                 .build()
             audioAttrs = attrs
 
-            usbDevice = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                .firstOrNull { isUsbAudioDevice(it) }
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val usbDevice = outputs.firstOrNull { isUsbAudioDevice(it) }
+            val btDevice = if (usbDevice == null) outputs.firstOrNull { isBluetoothAudioDevice(it) } else null
+            preferredDevice = usbDevice ?: btDevice
+            isUsbRoute = usbDevice != null
+            isBtRoute = usbDevice == null && btDevice != null
 
             fun openAudioTrack(rate: Int, ch: Int, encoding: Int): Pair<AudioTrack, Boolean> {
                 var bitPerfectLocked = false
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && usbDevice != null) {
-                    bitPerfectLocked = tryLockBitPerfectUsbMixer(attrs, usbDevice!!, rate, ch, encoding)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && preferredDevice != null) {
+                    bitPerfectLocked = tryLockBitPerfectMixer(attrs, preferredDevice!!, rate, ch, encoding)
                 }
 
                 val channelMask = when (ch) {
@@ -288,15 +300,22 @@ internal class BitPerfectAudioEngine(
                     .setChannelMask(channelMask)
                     .build()
 
-                val built = AudioTrack.Builder()
+                // PERFORMANCE_MODE_NONE avoids Android's 48kHz fast-mixer resampling,
+                // preserving native 44.1kHz/16-bit bit-perfect PCM for Bluetooth aptX Lossless
+                // and native hi-res rates for USB DACs.
+                val builder = AudioTrack.Builder()
                     .setAudioAttributes(attrs)
                     .setAudioFormat(audioFormat)
                     .setBufferSizeInBytes(bufSize)
                     .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
+                }
 
-                if (usbDevice != null) {
-                    runCatching { built.setPreferredDevice(usbDevice) }
+                val built = builder.build()
+
+                if (preferredDevice != null) {
+                    runCatching { built.setPreferredDevice(preferredDevice) }
                 }
                 built.play()
                 return Pair(built, bitPerfectLocked)
@@ -306,10 +325,11 @@ internal class BitPerfectAudioEngine(
             track = builtTrack
 
             val route = getAudioRouteInfo()
+            val nativeRateMatched = builtTrack.sampleRate == sourceRate
             val evidence = when {
-                bitPerfectLocked -> "bit_perfect_usb"
-                usbDevice != null && builtTrack.sampleRate == sourceRate -> "direct_pcm"
-                builtTrack.sampleRate == sourceRate -> "direct_pcm"
+                isUsbRoute && (bitPerfectLocked || nativeRateMatched) -> "bit_perfect_usb"
+                isBtRoute && (bitPerfectLocked || nativeRateMatched) -> "bit_perfect_bt"
+                nativeRateMatched -> "direct_pcm"
                 else -> "android_mixer"
             }
 
@@ -325,8 +345,9 @@ internal class BitPerfectAudioEngine(
                     channels = channels,
                     mimeType = mime,
                     outputDeviceName = route.outputDeviceName,
-                    isUsbDac = usbDevice != null,
-                    isBitPerfect = bitPerfectLocked || (usbDevice != null && builtTrack.sampleRate == sourceRate),
+                    isUsbDac = isUsbRoute,
+                    isBluetooth = isBtRoute,
+                    isBitPerfect = bitPerfectLocked || ((isUsbRoute || isBtRoute) && nativeRateMatched),
                     evidenceLevel = evidence
                 )
             )
@@ -433,9 +454,11 @@ internal class BitPerfectAudioEngine(
                             val reopened = openAudioTrack(sourceRate, channels, pcmEncoding)
                             track = reopened.first
                             bitPerfectLocked = reopened.second
+                            val newMatched = track!!.sampleRate == sourceRate
                             val newEvidence = when {
-                                bitPerfectLocked -> "bit_perfect_usb"
-                                track!!.sampleRate == sourceRate -> "direct_pcm"
+                                isUsbRoute && (bitPerfectLocked || newMatched) -> "bit_perfect_usb"
+                                isBtRoute && (bitPerfectLocked || newMatched) -> "bit_perfect_bt"
+                                newMatched -> "direct_pcm"
                                 else -> "android_mixer"
                             }
                             emitStatus(
@@ -444,7 +467,9 @@ internal class BitPerfectAudioEngine(
                                     outputSampleRate = track!!.sampleRate,
                                     bitDepth = bitDepthForEncoding(pcmEncoding),
                                     channels = channels,
-                                    isBitPerfect = bitPerfectLocked || (usbDevice != null && track!!.sampleRate == sourceRate),
+                                    isUsbDac = isUsbRoute,
+                                    isBluetooth = isBtRoute,
+                                    isBitPerfect = bitPerfectLocked || ((isUsbRoute || isBtRoute) && newMatched),
                                     evidenceLevel = newEvidence
                                 )
                             )
@@ -468,8 +493,8 @@ internal class BitPerfectAudioEngine(
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor?.release() }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && usbDevice != null && audioAttrs != null) {
-                runCatching { audioManager.clearPreferredMixerAttributes(audioAttrs!!, usbDevice!!) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && preferredDevice != null && audioAttrs != null) {
+                runCatching { audioManager.clearPreferredMixerAttributes(audioAttrs!!, preferredDevice!!) }
             }
             releaseWakeLock()
             if (completedNaturally) {
@@ -489,7 +514,7 @@ internal class BitPerfectAudioEngine(
         }
     }
 
-    private fun tryLockBitPerfectUsbMixer(
+    private fun tryLockBitPerfectMixer(
         attrs: AudioAttributes,
         device: AudioDeviceInfo,
         sampleRate: Int,
@@ -507,13 +532,18 @@ internal class BitPerfectAudioEngine(
             } ?: supported.firstOrNull { mixer ->
                 mixer.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
                     mixer.format.sampleRate == sampleRate
+            } ?: supported.firstOrNull { mixer ->
+                // For Bluetooth A2DP (e.g., aptX Lossless at 44.1kHz/16-bit), lock exact
+                // sample-rate mixer attributes if bit-perfect mixer behavior isn't advertised.
+                mixer.format.sampleRate == sampleRate &&
+                    mixer.format.encoding == pcmEncoding
             } ?: return false
 
             val ok = audioManager.setPreferredMixerAttributes(attrs, device, exact)
-            Log.i(TAG, "USB DAC bit-perfect mixer lock ($sampleRate Hz, enc=$pcmEncoding): $ok")
+            Log.i(TAG, "Mixer lock on ${device.productName} ($sampleRate Hz, enc=$pcmEncoding, behavior=${exact.mixerBehavior}): $ok")
             ok
         } catch (e: Exception) {
-            Log.w(TAG, "Could not lock USB bit-perfect mixer: ${e.message}")
+            Log.w(TAG, "Could not lock preferred mixer attributes: ${e.message}")
             false
         }
     }
@@ -522,6 +552,11 @@ internal class BitPerfectAudioEngine(
         device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
             device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.type == AudioDeviceInfo.TYPE_USB_ACCESSORY)
+
+    private fun isBluetoothAudioDevice(device: AudioDeviceInfo): Boolean =
+        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET || device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
 
     private fun bitDepthForEncoding(encoding: Int): Int = when (encoding) {
         AudioFormat.ENCODING_PCM_8BIT -> 8

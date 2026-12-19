@@ -16,6 +16,7 @@ export interface LocalTrack {
 export interface AudioRouteInfo {
   outputDeviceName: string;
   isUsbDac: boolean;
+  isBluetooth: boolean;
   supportsBitPerfectApi: boolean;
   supportedSampleRates: number[];
 }
@@ -32,9 +33,17 @@ export interface BitPerfectStatus {
   mimeType: string;
   outputDeviceName: string;
   isUsbDac: boolean;
+  isBluetooth: boolean;
   isBitPerfect: boolean;
-  evidenceLevel: 'bit_perfect_usb' | 'direct_pcm' | 'android_mixer' | 'idle';
+  evidenceLevel: 'bit_perfect_usb' | 'bit_perfect_bt' | 'direct_pcm' | 'android_mixer' | 'idle';
   error: string | null;
+}
+
+export interface DownloadResult {
+  uri: string;
+  fileName: string;
+  bytes: number;
+  folder: string;
 }
 
 export interface SmbEntry {
@@ -60,6 +69,7 @@ export function getAudioRouteInfo(): AudioRouteInfo {
     return {
       outputDeviceName: 'System Output',
       isUsbDac: false,
+      isBluetooth: false,
       supportsBitPerfectApi: false,
       supportedSampleRates: [],
     };
@@ -81,6 +91,7 @@ export function getBitPerfectStatus(): BitPerfectStatus {
       mimeType: '',
       outputDeviceName: 'System Output',
       isUsbDac: false,
+      isBluetooth: false,
       isBitPerfect: false,
       evidenceLevel: 'idle',
       error: null,
@@ -149,6 +160,44 @@ export async function smbStartStreamProxy(params: {
     params.port ?? 445,
     params.share,
     params.filePath,
+    params.username ?? '',
+    params.password ?? '',
+    params.domain ?? '',
+  );
+}
+
+export async function downloadHttpToMusic(params: {
+  url: string;
+  fileName: string;
+  mimeType?: string;
+  headers?: Record<string, string>;
+}): Promise<DownloadResult> {
+  if (!nativeMod) throw new Error('Download native module is not available');
+  return nativeMod.downloadHttpToMusic(
+    params.url,
+    params.fileName,
+    params.mimeType ?? '',
+    params.headers ?? null,
+  );
+}
+
+export async function downloadSmbToMusic(params: {
+  host: string;
+  port?: number;
+  share: string;
+  filePath: string;
+  fileName: string;
+  username?: string;
+  password?: string;
+  domain?: string;
+}): Promise<DownloadResult> {
+  if (!nativeMod) throw new Error('Download native module is not available');
+  return nativeMod.downloadSmbToMusic(
+    params.host,
+    params.port ?? 445,
+    params.share,
+    params.filePath,
+    params.fileName,
     params.username ?? '',
     params.password ?? '',
     params.domain ?? '',
