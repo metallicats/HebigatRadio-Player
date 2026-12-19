@@ -41,6 +41,7 @@ class BitPerfectAudioModule : Module() {
                 "outputDeviceName" to info.outputDeviceName,
                 "isUsbDac" to info.isUsbDac,
                 "isBluetooth" to info.isBluetooth,
+                "bluetoothCodec" to info.bluetoothCodec,
                 "supportsBitPerfectApi" to info.supportsBitPerfectApi,
                 "supportedSampleRates" to info.supportedSampleRates
             )
@@ -124,6 +125,7 @@ class BitPerfectAudioModule : Module() {
     private fun statusToMap(s: PlaybackStatus): Map<String, Any?> = mapOf(
         "state" to s.state,
         "uri" to s.uri,
+        "artworkUri" to s.artworkUri,
         "positionMs" to s.positionMs.toDouble(),
         "durationMs" to s.durationMs.toDouble(),
         "sourceSampleRate" to s.sourceSampleRate,
@@ -134,6 +136,7 @@ class BitPerfectAudioModule : Module() {
         "outputDeviceName" to s.outputDeviceName,
         "isUsbDac" to s.isUsbDac,
         "isBluetooth" to s.isBluetooth,
+        "bluetoothCodec" to s.bluetoothCodec,
         "isBitPerfect" to s.isBitPerfect,
         "evidenceLevel" to s.evidenceLevel,
         "error" to s.error

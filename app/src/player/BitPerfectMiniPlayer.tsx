@@ -3,6 +3,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Bluetooth,
+  Captions,
+  CaptionsOff,
   Cpu,
   Disc3,
   Heart,
@@ -15,9 +17,24 @@ import {
   Usb,
 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useAppActive } from '@/hooks/useAppActive';
 import { useBitPerfectPlayer } from '@/hooks/useBitPerfectPlayer';
+import {
+  fetchTrackLyrics,
+  findActiveLyricIndex,
+  type TrackLyricsData,
+} from '@/remote/syncedLyrics';
 import { useTheme } from '@/theme/ThemeContext';
 
 function formatMs(ms: number): string {
@@ -226,24 +243,101 @@ export default function BitPerfectMiniPlayer() {
     toggleLikeTrack,
   } = useBitPerfectPlayer();
 
+  const [showLyrics, setShowLyrics] = useState(false);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsData, setLyricsData] = useState<TrackLyricsData | null>(null);
+  const lyricsScrollRef = useRef<ScrollView>(null);
+
   const liked = isTrackLiked(currentTrack);
+
+  // Request BLUETOOTH_CONNECT on Android 12+ when Bluetooth audio is detected so we can
+  // display the active aptX codec (aptX Classic / LL / HD / Adaptive / Lossless).
+  const handleRefreshRoute = async () => {
+    if (Platform.OS === 'android') {
+      const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
+      if (apiLevel >= 31 && routeInfo.isBluetooth && !routeInfo.bluetoothCodec) {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT, {
+          title: 'Bluetooth Codec Detection',
+          message: 'Allow Hebigat Radio to read your active Bluetooth codec (aptX Lossless, aptX Adaptive, aptX HD, LDAC).',
+          buttonPositive: 'Allow',
+          buttonNegative: 'Skip',
+        }).catch(() => {});
+      }
+    }
+    refreshRoute();
+  };
+
+  // Automatically request Bluetooth codec info once when a BT output is active
+  useEffect(() => {
+    if (Platform.OS === 'android' && routeInfo.isBluetooth && !routeInfo.bluetoothCodec) {
+      const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
+      if (apiLevel >= 31) {
+        void PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT).then((granted) => {
+          if (granted) refreshRoute();
+        });
+      }
+    }
+  }, [routeInfo.isBluetooth, routeInfo.bluetoothCodec, refreshRoute]);
+
+  // Fetch synced lyrics from LRCLIB whenever lyrics are toggled on or track changes
+  useEffect(() => {
+    if (!showLyrics || !currentTrack) {
+      setLyricsData(null);
+      return;
+    }
+    let cancelled = false;
+    setLyricsLoading(true);
+    setLyricsData(null);
+    void fetchTrackLyrics({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      album: currentTrack.album,
+      durationMs: status.durationMs || currentTrack.durationMs,
+    }).then((res) => {
+      if (!cancelled) {
+        setLyricsData(res);
+        setLyricsLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showLyrics, currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.album, currentTrack?.durationMs, status.durationMs]);
+
+  const activeLyricIdx =
+    lyricsData?.synced ? findActiveLyricIndex(lyricsData.lines, status.positionMs) : -1;
+
+  useEffect(() => {
+    if (activeLyricIdx >= 0 && lyricsScrollRef.current) {
+      lyricsScrollRef.current.scrollTo({
+        y: Math.max(0, activeLyricIdx * 30 - 45),
+        animated: true,
+      });
+    }
+  }, [activeLyricIdx]);
 
   const isPlaying = status.state === 'playing';
   const isPaused = status.state === 'paused';
   const isLoading = status.state === 'loading';
   const isActive = isPlaying || isPaused || isLoading;
 
+  const activeBtCodec = status.bluetoothCodec || routeInfo.bluetoothCodec;
+
   const badgeLabel =
     status.evidenceLevel === 'bit_perfect_usb'
       ? 'BIT-PERFECT USB'
       : status.evidenceLevel === 'bit_perfect_bt'
-        ? 'BIT-PERFECT BT'
+        ? activeBtCodec
+          ? `BIT-PERFECT BT • ${activeBtCodec}`
+          : 'BIT-PERFECT BT'
         : status.evidenceLevel === 'direct_pcm'
           ? 'DIRECT PCM'
           : routeInfo.isUsbDac
             ? 'USB DAC READY'
             : routeInfo.isBluetooth
-              ? 'BT LOSSLESS READY'
+              ? activeBtCodec
+                ? `BT READY • ${activeBtCodec}`
+                : 'BT LOSSLESS READY'
               : 'DIRECT ENGINE';
 
   const specLine =
@@ -251,18 +345,25 @@ export default function BitPerfectMiniPlayer() {
       ? `${formatRate(status.sourceSampleRate)} / ${status.bitDepth || 16}-bit • ${status.channels || 2}ch${
           status.evidenceLevel === 'bit_perfect_bt' ? ' • NO RESAMPLE' : ''
         }`
-      : routeInfo.outputDeviceName;
+      : routeInfo.isBluetooth && !activeBtCodec
+        ? `${routeInfo.outputDeviceName} • Tap to detect aptX codec`
+        : routeInfo.outputDeviceName;
 
   const progress =
     status.durationMs > 0 ? Math.max(0, Math.min(1, status.positionMs / status.durationMs)) : 0;
 
   const routeHighlighted = status.isBitPerfect || routeInfo.isUsbDac || routeInfo.isBluetooth;
 
+  // Prefer embedded artwork extracted natively from the playing file, falling back to
+  // Navidrome/WebDAV/MediaStore artwork URL.
+  const resolvedArtworkUri = status.artworkUri || currentTrack?.artworkUrl;
+  const artworkHeaders = status.artworkUri ? undefined : currentTrack?.headers;
+
   return (
     <View style={{ gap: 10, marginBottom: 14 }}>
       {/* Flick-style Bit-Perfect Signal Path Status Pill */}
       <Pressable
-        onPress={refreshRoute}
+        onPress={() => void handleRefreshRoute()}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -320,14 +421,14 @@ export default function BitPerfectMiniPlayer() {
         >
           <View style={{ alignItems: 'center', paddingVertical: 10 }}>
             <SpinningCdCover
-              uri={currentTrack.artworkUrl}
-              headers={currentTrack.headers}
+              uri={resolvedArtworkUri}
+              headers={artworkHeaders}
               live={isPlaying}
               size={160}
             />
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text
@@ -357,7 +458,27 @@ export default function BitPerfectMiniPlayer() {
               </Text>
             </View>
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setShowLyrics((v) => !v);
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={showLyrics ? 'Hide synced lyrics' : 'Show synced lyrics'}
+                style={{
+                  padding: 6,
+                  borderRadius: 8,
+                  backgroundColor: showLyrics ? `${colors.accent}24` : `${colors.ink}12`,
+                }}
+              >
+                {showLyrics ? (
+                  <Captions size={16} color={colors.accent} />
+                ) : (
+                  <CaptionsOff size={16} color={colors.muted} />
+                )}
+              </Pressable>
               <Pressable
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
@@ -441,6 +562,62 @@ export default function BitPerfectMiniPlayer() {
                   {formatMs(status.durationMs)}
                 </Text>
               </View>
+            </View>
+          ) : null}
+
+          {/* Toggleable Synced Lyrics Panel */}
+          {showLyrics ? (
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: colors.softBorder,
+                paddingTop: 10,
+                gap: 6,
+              }}
+            >
+              <Text className="font-mono" style={{ fontSize: 9, letterSpacing: 1, color: colors.muted }}>
+                {lyricsData?.synced ? 'SYNCED LYRICS' : 'LYRICS'}
+              </Text>
+              {lyricsLoading ? (
+                <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
+              ) : lyricsData && lyricsData.lines.length > 0 ? (
+                <ScrollView
+                  ref={lyricsScrollRef}
+                  nestedScrollEnabled
+                  style={{ maxHeight: 150 }}
+                  contentContainerStyle={{ gap: 6, paddingVertical: 4 }}
+                >
+                  {lyricsData.lines.map((line, i) => {
+                    const isCurrentLine = lyricsData.synced && i === activeLyricIdx;
+                    return (
+                      <Pressable
+                        key={`${i}-${line.timeMs ?? 'p'}`}
+                        onPress={() => {
+                          if (line.timeMs !== null) seekTo(line.timeMs);
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: isCurrentLine ? 14 : 12,
+                            fontWeight: isCurrentLine ? '700' : '400',
+                            color: isCurrentLine ? colors.accent : colors.muted,
+                            opacity: !lyricsData.synced || isCurrentLine ? 1 : 0.65,
+                            lineHeight: 22,
+                          }}
+                        >
+                          {line.text}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : (
+                <Text style={{ fontSize: 12, color: colors.muted, paddingVertical: 6 }}>
+                  No synced lyrics found for this track.
+                </Text>
+              )}
             </View>
           ) : null}
 

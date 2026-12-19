@@ -10,10 +10,13 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -23,6 +26,7 @@ internal data class AudioRouteInfo(
     val outputDeviceName: String,
     val isUsbDac: Boolean,
     val isBluetooth: Boolean,
+    val bluetoothCodec: String?,
     val supportsBitPerfectApi: Boolean,
     val supportedSampleRates: List<Int>
 )
@@ -30,6 +34,7 @@ internal data class AudioRouteInfo(
 internal data class PlaybackStatus(
     val state: String, // "idle" | "loading" | "playing" | "paused" | "error"
     val uri: String?,
+    val artworkUri: String?,
     val positionMs: Long,
     val durationMs: Long,
     val sourceSampleRate: Int,
@@ -40,6 +45,7 @@ internal data class PlaybackStatus(
     val outputDeviceName: String,
     val isUsbDac: Boolean,
     val isBluetooth: Boolean,
+    val bluetoothCodec: String?,
     val isBitPerfect: Boolean,
     val evidenceLevel: String, // "bit_perfect_usb" | "bit_perfect_bt" | "direct_pcm" | "android_mixer" | "idle"
     val error: String? = null
@@ -61,6 +67,7 @@ internal class BitPerfectAudioEngine(
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val btCodecDetector = BluetoothCodecDetector(appContext).also { it.ensureConnected() }
 
     @Volatile private var playThread: Thread? = null
     private val stopRequested = AtomicBoolean(false)
@@ -72,6 +79,7 @@ internal class BitPerfectAudioEngine(
     @Volatile private var currentStatus = PlaybackStatus(
         state = "idle",
         uri = null,
+        artworkUri = null,
         positionMs = 0L,
         durationMs = 0L,
         sourceSampleRate = 0,
@@ -82,6 +90,7 @@ internal class BitPerfectAudioEngine(
         outputDeviceName = getAudioRouteInfo().outputDeviceName,
         isUsbDac = getAudioRouteInfo().isUsbDac,
         isBluetooth = getAudioRouteInfo().isBluetooth,
+        bluetoothCodec = getAudioRouteInfo().bluetoothCodec,
         isBitPerfect = false,
         evidenceLevel = "idle"
     )
@@ -109,11 +118,14 @@ internal class BitPerfectAudioEngine(
                 else -> "Phone Speaker"
             }
 
+        val isBt = usbDevice == null && btDevice != null
+        val btCodec = if (isBt) btCodecDetector.getActiveCodecLabel() else null
         val rates = activeDevice?.sampleRates?.toList()?.filter { it > 0 }?.sorted() ?: emptyList()
         return AudioRouteInfo(
             outputDeviceName = name,
             isUsbDac = usbDevice != null,
-            isBluetooth = usbDevice == null && btDevice != null,
+            isBluetooth = isBt,
+            bluetoothCodec = btCodec,
             supportsBitPerfectApi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && (usbDevice != null || btDevice != null),
             supportedSampleRates = rates
         )
@@ -131,11 +143,13 @@ internal class BitPerfectAudioEngine(
             currentStatus.copy(
                 state = "loading",
                 uri = uriString,
+                artworkUri = null,
                 positionMs = 0L,
                 durationMs = 0L,
                 outputDeviceName = route.outputDeviceName,
                 isUsbDac = route.isUsbDac,
                 isBluetooth = route.isBluetooth,
+                bluetoothCodec = route.bluetoothCodec,
                 isBitPerfect = false,
                 evidenceLevel = "idle",
                 error = null
@@ -175,6 +189,7 @@ internal class BitPerfectAudioEngine(
             PlaybackStatus(
                 state = "idle",
                 uri = null,
+                artworkUri = null,
                 positionMs = 0L,
                 durationMs = 0L,
                 sourceSampleRate = 0,
@@ -185,6 +200,7 @@ internal class BitPerfectAudioEngine(
                 outputDeviceName = route.outputDeviceName,
                 isUsbDac = route.isUsbDac,
                 isBluetooth = route.isBluetooth,
+                bluetoothCodec = route.bluetoothCodec,
                 isBitPerfect = false,
                 evidenceLevel = "idle"
             )
@@ -325,6 +341,7 @@ internal class BitPerfectAudioEngine(
             track = builtTrack
 
             val route = getAudioRouteInfo()
+            val extractedArtworkUri = extractEmbeddedArtwork(uriString, headers)
             val nativeRateMatched = builtTrack.sampleRate == sourceRate
             val evidence = when {
                 isUsbRoute && (bitPerfectLocked || nativeRateMatched) -> "bit_perfect_usb"
@@ -337,6 +354,7 @@ internal class BitPerfectAudioEngine(
                 PlaybackStatus(
                     state = "playing",
                     uri = uriString,
+                    artworkUri = extractedArtworkUri,
                     positionMs = 0L,
                     durationMs = durationUs / 1000L,
                     sourceSampleRate = sourceRate,
@@ -347,6 +365,7 @@ internal class BitPerfectAudioEngine(
                     outputDeviceName = route.outputDeviceName,
                     isUsbDac = isUsbRoute,
                     isBluetooth = isBtRoute,
+                    bluetoothCodec = route.bluetoothCodec,
                     isBitPerfect = bitPerfectLocked || ((isUsbRoute || isBtRoute) && nativeRateMatched),
                     evidenceLevel = evidence
                 )
@@ -545,6 +564,28 @@ internal class BitPerfectAudioEngine(
         } catch (e: Exception) {
             Log.w(TAG, "Could not lock preferred mixer attributes: ${e.message}")
             false
+        }
+    }
+
+    private fun extractEmbeddedArtwork(uriString: String, headers: Map<String, String>): String? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            when {
+                uriString.startsWith("content://") -> mmr.setDataSource(appContext, Uri.parse(uriString))
+                uriString.startsWith("http://") || uriString.startsWith("https://") ->
+                    mmr.setDataSource(uriString, headers)
+                uriString.startsWith("file://") -> mmr.setDataSource(Uri.parse(uriString).path ?: uriString)
+                else -> mmr.setDataSource(uriString)
+            }
+            val pic = mmr.embeddedPicture ?: return null
+            if (pic.isEmpty()) return null
+            val outFile = File(appContext.cacheDir, "hebigat_cover_${uriString.hashCode()}.jpg")
+            FileOutputStream(outFile).use { it.write(pic) }
+            Uri.fromFile(outFile).toString()
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { mmr.release() }
         }
     }
 

@@ -3,6 +3,7 @@ import { EventEmitter, requireOptionalNativeModule } from 'expo-modules-core';
 export interface LocalTrack {
   id: string;
   uri: string;
+  artworkUri?: string | null;
   title: string;
   artist: string;
   album: string;
@@ -17,6 +18,7 @@ export interface AudioRouteInfo {
   outputDeviceName: string;
   isUsbDac: boolean;
   isBluetooth: boolean;
+  bluetoothCodec: string | null;
   supportsBitPerfectApi: boolean;
   supportedSampleRates: number[];
 }
@@ -24,6 +26,7 @@ export interface AudioRouteInfo {
 export interface BitPerfectStatus {
   state: 'idle' | 'loading' | 'playing' | 'paused' | 'error';
   uri: string | null;
+  artworkUri: string | null;
   positionMs: number;
   durationMs: number;
   sourceSampleRate: number;
@@ -34,6 +37,7 @@ export interface BitPerfectStatus {
   outputDeviceName: string;
   isUsbDac: boolean;
   isBluetooth: boolean;
+  bluetoothCodec: string | null;
   isBitPerfect: boolean;
   evidenceLevel: 'bit_perfect_usb' | 'bit_perfect_bt' | 'direct_pcm' | 'android_mixer' | 'idle';
   error: string | null;
@@ -70,6 +74,7 @@ export function getAudioRouteInfo(): AudioRouteInfo {
       outputDeviceName: 'System Output',
       isUsbDac: false,
       isBluetooth: false,
+      bluetoothCodec: null,
       supportsBitPerfectApi: false,
       supportedSampleRates: [],
     };
@@ -82,6 +87,7 @@ export function getBitPerfectStatus(): BitPerfectStatus {
     return {
       state: 'idle',
       uri: null,
+      artworkUri: null,
       positionMs: 0,
       durationMs: 0,
       sourceSampleRate: 0,
@@ -92,6 +98,7 @@ export function getBitPerfectStatus(): BitPerfectStatus {
       outputDeviceName: 'System Output',
       isUsbDac: false,
       isBluetooth: false,
+      bluetoothCodec: null,
       isBitPerfect: false,
       evidenceLevel: 'idle',
       error: null,

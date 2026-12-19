@@ -2,6 +2,7 @@ package com.didaskitchen.hebigatradio.bitperfect
 
 import android.content.ContentUris
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 
@@ -16,6 +17,7 @@ internal object LocalLibraryScanner {
 
         val projection = mutableListOf(
             MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
@@ -35,6 +37,7 @@ internal object LocalLibraryScanner {
         val tracks = mutableListOf<Map<String, Any?>>()
         resolver.query(collection, projection, selection, null, sortOrder)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
@@ -50,6 +53,7 @@ internal object LocalLibraryScanner {
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
+                val albumId = cursor.getLong(albumIdCol)
                 val duration = cursor.getLong(durationCol)
                 val mime = cursor.getString(mimeCol) ?: "audio/*"
                 val displayName = cursor.getString(nameCol) ?: ""
@@ -67,10 +71,20 @@ internal object LocalLibraryScanner {
                     id
                 ).toString()
 
+                val artworkUri = if (albumId > 0L) {
+                    ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        albumId
+                    ).toString()
+                } else {
+                    null
+                }
+
                 tracks.add(
                     mapOf(
                         "id" to id.toString(),
                         "uri" to contentUri,
+                        "artworkUri" to artworkUri,
                         "title" to title,
                         "artist" to artist,
                         "album" to album,

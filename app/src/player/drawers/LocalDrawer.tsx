@@ -99,6 +99,7 @@ export default function LocalDrawer() {
         artist: t.artist,
         album: t.album,
         uri: t.uri,
+        artworkUrl: t.artworkUri ?? undefined,
         durationMs: t.durationMs,
         source: 'local',
       })),
