@@ -1,8 +1,13 @@
 import * as Haptics from 'expo-haptics';
 import { Captions, CaptionsOff, Coins, Heart } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
-import CoverArt from './CoverArt';
+import {
+  CoverStyleToggle,
+  PlayingCassetteCover,
+  SpinningCdCover,
+  useCoverArtStyle,
+} from './AnimatedMediaCover';
 import DjThinkingLine from './DjThinkingLine';
 import type { TrackLike } from '@/hooks/useTrackLike';
 import { fmtTime } from '@/lib/format';
@@ -68,6 +73,7 @@ export default function CenterStage({
   compact = false,
 }: CenterStageProps) {
   const { colors } = useTheme();
+  const [coverStyle, setCoverStyle] = useCoverArtStyle();
   const { width: winW, height: winH } = useWindowDimensions();
   const isWidescreenTv = winW > winH && winH < 660;
   const has = !!nowPlaying?.title;
@@ -76,34 +82,6 @@ export default function CenterStage({
   const metaTokens = buildMetaTokens(nowPlaying);
   const moodPhrase = buildMoodPhrase(nowPlaying);
   const hasMeta = metaTokens.length > 0 || moodPhrase.length > 0;
-
-  // SessionTurn.t is a change key; the feed index suffices when it is absent.
-  const latestDjTurnT = useMemo<string | number | null>(() => {
-    if (!feed?.length) return null;
-    for (let i = feed.length - 1; i >= 0; i--) {
-      const turn = feed[i];
-      if (turn && isDjTurn(turn) && turn.text) return turn.t ?? i;
-    }
-    return null;
-  }, [feed]);
-
-  const [trackBurst, setTrackBurst] = useState(false);
-  useEffect(() => {
-    if (!subsonicId) return;
-    setTrackBurst(true);
-    const t = setTimeout(() => setTrackBurst(false), 3000);
-    return () => clearTimeout(t);
-  }, [subsonicId]);
-
-  const [djBurst, setDjBurst] = useState(false);
-  useEffect(() => {
-    if (latestDjTurnT == null) return;
-    setDjBurst(true);
-    const t = setTimeout(() => setDjBurst(false), 3000);
-    return () => clearTimeout(t);
-  }, [latestDjTurnT]);
-
-  const burst = trackBurst || djBurst;
 
   const clock = has ? (duration ? `${fmtTime(elapsed)} / ${fmtTime(duration)}` : fmtTime(elapsed)) : '';
   // The compact row is plainly the track on air, and the label would push the
@@ -184,7 +162,7 @@ export default function CenterStage({
     return (
       <View className="flex-row items-center px-5" style={{ gap: 14, paddingTop: 12 }}>
         {coverSrc ? (
-          <CoverArt uri={coverSrc} headers={coverHeaders} live={live} burst={burst} size={64} onPress={onOpenTimeline} />
+          <SpinningCdCover uri={coverSrc} headers={coverHeaders} live={live} size={64} onPress={onOpenTimeline} />
         ) : null}
         <View style={{ flex: 1, minWidth: 0 }}>
           {metaRow}
@@ -206,16 +184,29 @@ export default function CenterStage({
   if (isWidescreenTv) {
     return (
       <View className="flex-1 flex-row items-center px-8" style={{ gap: 24 }}>
-        {coverSrc ? (
-          <CoverArt
-            uri={coverSrc}
-            headers={coverHeaders}
-            live={live}
-            burst={burst}
-            size={140}
-            onPress={onOpenTimeline}
-          />
-        ) : null}
+        <View style={{ alignItems: 'center', gap: 10 }}>
+          {coverStyle === 'cassette' ? (
+            <PlayingCassetteCover
+              uri={coverSrc}
+              headers={coverHeaders}
+              title={nowPlaying?.title}
+              sideLabel="SIDE A • LIVE RADIO"
+              live={live}
+              width={216}
+              height={138}
+              onPress={onOpenTimeline}
+            />
+          ) : (
+            <SpinningCdCover
+              uri={coverSrc}
+              headers={coverHeaders}
+              live={live}
+              size={144}
+              onPress={onOpenTimeline}
+            />
+          )}
+          <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+        </View>
         <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
           {metaRow}
           {has ? (
@@ -263,11 +254,29 @@ export default function CenterStage({
 
   return (
     <View className="flex-1 justify-center px-5">
-      {coverSrc ? (
-        <View style={{ alignItems: 'flex-start', marginBottom: 14 }}>
-          <CoverArt uri={coverSrc} headers={coverHeaders} live={live} burst={burst} size={120} onPress={onOpenTimeline} />
-        </View>
-      ) : null}
+      <View style={{ alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
+        <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+        {coverStyle === 'cassette' ? (
+          <PlayingCassetteCover
+            uri={coverSrc}
+            headers={coverHeaders}
+            title={nowPlaying?.title}
+            sideLabel="SIDE A • LIVE RADIO"
+            live={live}
+            width={236}
+            height={148}
+            onPress={onOpenTimeline}
+          />
+        ) : (
+          <SpinningCdCover
+            uri={coverSrc}
+            headers={coverHeaders}
+            live={live}
+            size={140}
+            onPress={onOpenTimeline}
+          />
+        )}
+      </View>
 
       {metaRow}
 
