@@ -160,22 +160,43 @@ export default function CenterStage({
 
   if (compact && has) {
     return (
-      <View className="flex-row items-center px-5" style={{ gap: 14, paddingTop: 12 }}>
-        {coverSrc ? (
-          <SpinningCdCover uri={coverSrc} headers={coverHeaders} live={live} size={64} onPress={onOpenTimeline} />
-        ) : null}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          {metaRow}
-          <Text
-            className="font-display text-ink"
-            style={{ fontSize: 20, lineHeight: 24 }}
-            numberOfLines={1}
-          >
-            {nowPlaying?.title}
-          </Text>
-          <Text className="font-body-medium text-ink" style={{ fontSize: 14, marginTop: 2 }} numberOfLines={1}>
-            {nowPlaying?.artist || 'Unknown artist'}
-          </Text>
+      <View className="px-5" style={{ gap: 8, paddingTop: 10 }}>
+        <View className="flex-row items-center" style={{ gap: 12 }}>
+          {coverStyle === 'cassette' ? (
+            <PlayingCassetteCover
+              uri={coverSrc}
+              headers={coverHeaders}
+              title={nowPlaying?.title}
+              sideLabel="SIDE A • LIVE"
+              live={live}
+              width={126}
+              height={82}
+              compact
+              onPress={onOpenTimeline}
+            />
+          ) : (
+            <SpinningCdCover
+              uri={coverSrc}
+              headers={coverHeaders}
+              live={live}
+              size={72}
+              onPress={onOpenTimeline}
+            />
+          )}
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+            {metaRow}
+            <Text
+              className="font-display text-ink"
+              style={{ fontSize: 19, lineHeight: 22 }}
+              numberOfLines={1}
+            >
+              {nowPlaying?.title}
+            </Text>
+            <Text className="font-body-medium text-ink" style={{ fontSize: 13 }} numberOfLines={1}>
+              {nowPlaying?.artist || 'Unknown artist'}
+            </Text>
+          </View>
         </View>
       </View>
     );

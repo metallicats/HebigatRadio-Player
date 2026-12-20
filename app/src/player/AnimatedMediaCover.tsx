@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Disc3 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, Text, View } from 'react-native';
 import { useAppActive } from '@/hooks/useAppActive';
 import { loadCoverArtStyle, saveCoverArtStyle } from '@/remote/persistentSettings';
@@ -99,7 +99,7 @@ export function CoverStyleToggle({
  * Spinning CD album cover with polycarbonate outer rim, subtle sheen,
  * inner clamping ring, center spindle hole, and live sonar ripples.
  */
-export function SpinningCdCover({
+export const SpinningCdCover = memo(function SpinningCdCover({
   uri,
   headers,
   live,
@@ -272,13 +272,70 @@ export function SpinningCdCover({
     );
   }
   return body;
-}
+});
+
+/**
+ * Top-level rotating cassette tape reel so parent re-renders (e.g. 1-second
+ * elapsed clock ticks in Live radio) never unmount/reset the native animation.
+ */
+const CassetteReel = memo(function CassetteReel({
+  rotate,
+  size,
+  hubBg,
+}: {
+  rotate: Animated.AnimatedInterpolation<string>;
+  size: number;
+  hubBg: string;
+}) {
+  const spokeW = Math.round(size * 0.7);
+  const spokeH = size >= 28 ? 3 : 2;
+  const centerHole = Math.round(size * 0.36);
+
+  return (
+    <Animated.View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderWidth: size >= 28 ? 2 : 1.5,
+        borderColor: 'rgba(255,255,255,0.75)',
+        backgroundColor: '#181a20',
+        alignItems: 'center',
+        justifyContent: 'center',
+        transform: [{ rotate }],
+      }}
+    >
+      {[0, 60, 120].map((deg) => (
+        <View
+          key={deg}
+          style={{
+            position: 'absolute',
+            width: spokeW,
+            height: spokeH,
+            backgroundColor: 'rgba(255,255,255,0.68)',
+            transform: [{ rotate: `${deg}deg` }],
+          }}
+        />
+      ))}
+      <View
+        style={{
+          width: centerHole,
+          height: centerHole,
+          borderRadius: centerHole / 2,
+          backgroundColor: hubBg,
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.5)',
+        }}
+      />
+    </Animated.View>
+  );
+});
 
 /**
  * Animated playing cassette tape with solid top header strip, fitted rectangular
  * album cover label, two rotating tape reels, corner screws, and head housing.
  */
-export function PlayingCassetteCover({
+export const PlayingCassetteCover = memo(function PlayingCassetteCover({
   uri,
   headers,
   title,
@@ -286,6 +343,7 @@ export function PlayingCassetteCover({
   live,
   width = 244,
   height = 154,
+  compact = false,
   onPress,
 }: {
   uri?: string | null;
@@ -295,6 +353,7 @@ export function PlayingCassetteCover({
   live: boolean;
   width?: number;
   height?: number;
+  compact?: boolean;
   onPress?: () => void;
 }) {
   const { colors } = useTheme();
@@ -323,72 +382,39 @@ export function PlayingCassetteCover({
     outputRange: ['0deg', '360deg'],
   });
 
-  const Reel = () => (
-    <Animated.View
-      style={{
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        borderWidth: 2,
-        borderColor: 'rgba(255,255,255,0.75)',
-        backgroundColor: '#181a20',
-        alignItems: 'center',
-        justifyContent: 'center',
-        transform: [{ rotate }],
-      }}
-    >
-      {[0, 60, 120].map((deg) => (
-        <View
-          key={deg}
-          style={{
-            position: 'absolute',
-            width: 24,
-            height: 3,
-            backgroundColor: 'rgba(255,255,255,0.65)',
-            transform: [{ rotate: `${deg}deg` }],
-          }}
-        />
-      ))}
-      <View
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          backgroundColor: colors.bg,
-          borderWidth: 1,
-          borderColor: 'rgba(255,255,255,0.5)',
-        }}
-      />
-    </Animated.View>
-  );
+  const reelSize = compact ? 22 : 34;
+  const windowH = compact ? 30 : 46;
+  const shellPad = compact ? 6 : 10;
+  const headW = Math.round(width * 0.6);
+  const headH = compact ? 10 : 18;
 
   const body = (
     <View
       style={{
         width,
         height,
-        borderRadius: 12,
+        borderRadius: compact ? 8 : 12,
         backgroundColor: '#1b1d24',
         borderWidth: 1.5,
         borderColor: live ? colors.accent : 'rgba(255,255,255,0.22)',
-        padding: 10,
+        padding: shellPad,
         justifyContent: 'space-between',
         overflow: 'hidden',
       }}
     >
       {[
-        { top: 5, left: 6 },
-        { top: 5, right: 6 },
-        { bottom: 5, left: 6 },
-        { bottom: 5, right: 6 },
+        { top: compact ? 3 : 5, left: compact ? 4 : 6 },
+        { top: compact ? 3 : 5, right: compact ? 4 : 6 },
+        { bottom: compact ? 3 : 5, left: compact ? 4 : 6 },
+        { bottom: compact ? 3 : 5, right: compact ? 4 : 6 },
       ].map((pos, idx) => (
         <View
           key={idx}
           pointerEvents="none"
           style={{
             position: 'absolute',
-            width: 5,
-            height: 5,
+            width: compact ? 3.5 : 5,
+            height: compact ? 3.5 : 5,
             borderRadius: 2.5,
             backgroundColor: 'rgba(255,255,255,0.25)',
             ...pos,
@@ -399,36 +425,38 @@ export function PlayingCassetteCover({
       <View
         style={{
           flex: 1,
-          borderRadius: 7,
+          borderRadius: compact ? 5 : 7,
           overflow: 'hidden',
           borderWidth: 1,
           borderColor: 'rgba(255,255,255,0.20)',
           backgroundColor: '#12141a',
         }}
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 8,
-            paddingVertical: 5,
-            backgroundColor: '#101218',
-            borderBottomWidth: 1,
-            borderBottomColor: 'rgba(255,255,255,0.16)',
-          }}
-        >
-          <Text className="font-mono" style={{ fontSize: 8, color: colors.accent, letterSpacing: 1 }}>
-            {sideLabel}
-          </Text>
-          <Text
-            className="font-mono"
-            numberOfLines={1}
-            style={{ fontSize: 8, color: 'rgba(255,255,255,0.9)', maxWidth: 112 }}
+        {!compact ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 8,
+              paddingVertical: 5,
+              backgroundColor: '#101218',
+              borderBottomWidth: 1,
+              borderBottomColor: 'rgba(255,255,255,0.16)',
+            }}
           >
-            {title || 'HEBIGAT'}
-          </Text>
-        </View>
+            <Text className="font-mono" style={{ fontSize: 8, color: colors.accent, letterSpacing: 1 }}>
+              {sideLabel}
+            </Text>
+            <Text
+              className="font-mono"
+              numberOfLines={1}
+              style={{ fontSize: 8, color: 'rgba(255,255,255,0.9)', maxWidth: 112 }}
+            >
+              {title || 'HEBIGAT'}
+            </Text>
+          </View>
+        ) : null}
 
         <View
           style={{
@@ -469,24 +497,24 @@ export function PlayingCassetteCover({
 
           <View
             style={{
-              width: '84%',
-              height: 46,
-              borderRadius: 23,
+              width: compact ? '88%' : '84%',
+              height: windowH,
+              borderRadius: windowH / 2,
               backgroundColor: 'rgba(10,12,16,0.82)',
               borderWidth: 1.5,
               borderColor: 'rgba(255,255,255,0.34)',
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingHorizontal: 8,
+              paddingHorizontal: compact ? 5 : 8,
             }}
           >
-            <Reel />
+            <CassetteReel rotate={rotate} size={reelSize} hubBg={colors.bg} />
             <View
               style={{
                 flex: 1,
-                height: 16,
-                marginHorizontal: 7,
+                height: compact ? 11 : 16,
+                marginHorizontal: compact ? 4 : 7,
                 borderRadius: 3,
                 backgroundColor: 'rgba(30,22,18,0.9)',
                 borderWidth: 1,
@@ -495,23 +523,25 @@ export function PlayingCassetteCover({
                 alignItems: 'center',
               }}
             >
-              <Text className="font-mono" style={{ fontSize: 7, color: live ? colors.accent : 'rgba(255,255,255,0.65)' }}>
-                {live ? '▶ TAPE' : '❚❚ PAUSED'}
-              </Text>
+              {!compact ? (
+                <Text className="font-mono" style={{ fontSize: 7, color: live ? colors.accent : 'rgba(255,255,255,0.65)' }}>
+                  {live ? '▶ TAPE' : '❚❚ PAUSED'}
+                </Text>
+              ) : null}
             </View>
-            <Reel />
+            <CassetteReel rotate={rotate} size={reelSize} hubBg={colors.bg} />
           </View>
         </View>
       </View>
 
       <View
         style={{
-          marginTop: 6,
+          marginTop: compact ? 4 : 6,
           alignSelf: 'center',
-          width: 146,
-          height: 18,
-          borderTopLeftRadius: 6,
-          borderTopRightRadius: 6,
+          width: headW,
+          height: headH,
+          borderTopLeftRadius: compact ? 4 : 6,
+          borderTopRightRadius: compact ? 4 : 6,
           backgroundColor: '#121419',
           borderWidth: 1,
           borderColor: 'rgba(255,255,255,0.16)',
@@ -520,10 +550,10 @@ export function PlayingCassetteCover({
           justifyContent: 'space-evenly',
         }}
       >
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
-        <View style={{ width: 10, height: 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
-        <View style={{ width: 10, height: 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+        <View style={{ width: compact ? 4 : 6, height: compact ? 4 : 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+        <View style={{ width: compact ? 7 : 10, height: compact ? 3 : 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
+        <View style={{ width: compact ? 7 : 10, height: compact ? 3 : 5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' }} />
+        <View style={{ width: compact ? 4 : 6, height: compact ? 4 : 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' }} />
       </View>
     </View>
   );
@@ -536,4 +566,4 @@ export function PlayingCassetteCover({
     );
   }
   return body;
-}
+});
