@@ -45,12 +45,22 @@ export function useCoverArtStyle(): [CoverArtStyle, (next: CoverArtStyle) => voi
   return [style, setStyle];
 }
 
+export function toggleCoverArtStyle(): void {
+  const next: CoverArtStyle = cachedCoverStyle === 'cd' ? 'cassette' : 'cd';
+  Haptics.selectionAsync().catch(() => {});
+  cachedCoverStyle = next;
+  styleListeners.forEach((fn) => fn(next));
+  void saveCoverArtStyle(next);
+}
+
 export function CoverStyleToggle({
   value,
   onChange,
+  tvFocused = false,
 }: {
   value: CoverArtStyle;
   onChange: (next: CoverArtStyle) => void;
+  tvFocused?: boolean;
 }) {
   const { colors } = useTheme();
   return (
@@ -59,8 +69,9 @@ export function CoverStyleToggle({
         flexDirection: 'row',
         alignSelf: 'flex-start',
         borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.softBorder,
+        borderWidth: tvFocused ? 2 : 1,
+        borderColor: tvFocused ? colors.accent : colors.softBorder,
+        backgroundColor: tvFocused ? `${colors.accent}20` : 'transparent',
         overflow: 'hidden',
       }}
     >
@@ -91,6 +102,13 @@ export function CoverStyleToggle({
           </Pressable>
         );
       })}
+      {tvFocused ? (
+        <View style={{ paddingHorizontal: 6, justifyContent: 'center', backgroundColor: `${colors.accent}33` }}>
+          <Text className="font-mono" style={{ fontSize: 8, color: colors.accent, fontWeight: '700' }}>
+            OK
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -118,7 +136,7 @@ export const SpinningCdCover = memo(function SpinningCdCover({
   const [ripples] = useState(() => Array.from({ length: 3 }, () => new Animated.Value(0)));
 
   useEffect(() => {
-    if (!live || !appActive || Platform.isTV) return;
+    if (!live || !appActive) return;
     spinAnim.setValue(0);
     const spinLoop = Animated.loop(
       Animated.timing(spinAnim, {
@@ -128,20 +146,22 @@ export const SpinningCdCover = memo(function SpinningCdCover({
         useNativeDriver: true,
       }),
     );
-    const rippleLoops = ripples.map((r, i) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(i * 1000),
-          Animated.timing(r, {
-            toValue: 1,
-            duration: 3000,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-          }),
-        ]),
-      ),
-    );
     spinLoop.start();
+    const rippleLoops = !Platform.isTV
+      ? ripples.map((r, i) =>
+          Animated.loop(
+            Animated.sequence([
+              Animated.delay(i * 1000),
+              Animated.timing(r, {
+                toValue: 1,
+                duration: 3000,
+                easing: Easing.out(Easing.cubic),
+                useNativeDriver: true,
+              }),
+            ]),
+          ),
+        )
+      : [];
     rippleLoops.forEach((l) => l.start());
     return () => {
       spinLoop.stop();
@@ -361,7 +381,7 @@ export const PlayingCassetteCover = memo(function PlayingCassetteCover({
   const reelAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!live || !appActive || Platform.isTV) return;
+    if (!live || !appActive) return;
     reelAnim.setValue(0);
     const loop = Animated.loop(
       Animated.timing(reelAnim, {

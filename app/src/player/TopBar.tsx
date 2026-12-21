@@ -1,9 +1,9 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SlidersHorizontal } from 'lucide-react-native';
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import DiscMark from '@/components/DiscMark';
 import { buildTagline } from '@/lib/tagline';
 import type { ActiveShow, StationContext } from '@/lib/types';
 import { useTheme } from '@/theme/ThemeContext';
@@ -62,7 +62,11 @@ export default function TopBar({
               : null,
           ]}
         >
-          <DiscMark size={18} spinning={tunedIn} />
+          <Image
+            source={require('../../assets/icon.png')}
+            style={{ width: 22, height: 22, borderRadius: 5 }}
+            contentFit="cover"
+          />
           <Text className="font-mono text-ink" style={{ fontSize: 12, letterSpacing: 2 }} numberOfLines={1}>
             {(stationName?.trim() || 'Hebigat Radio').toUpperCase()}
           </Text>

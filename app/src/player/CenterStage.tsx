@@ -55,6 +55,8 @@ export interface CenterStageProps {
    *  drops the album, year, tags, token count, "Now playing" label and DJ
    *  line, as the Classic skin does on a phone. */
   compact?: boolean;
+  /** Highlight the CD/Cassette toggle when focused via TV remote. */
+  tvFocusedCover?: boolean;
 }
 
 export default function CenterStage({
@@ -71,6 +73,7 @@ export default function CenterStage({
   onOpenTimeline,
   lyrics = null,
   compact = false,
+  tvFocusedCover = false,
 }: CenterStageProps) {
   const { colors } = useTheme();
   const [coverStyle, setCoverStyle] = useCoverArtStyle();
@@ -184,7 +187,7 @@ export default function CenterStage({
             />
           )}
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+            <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} tvFocused={tvFocusedCover} />
             {metaRow}
             <Text
               className="font-display text-ink"
@@ -226,7 +229,7 @@ export default function CenterStage({
               onPress={onOpenTimeline}
             />
           )}
-          <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+          <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} tvFocused={tvFocusedCover} />
         </View>
         <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
           {metaRow}
@@ -276,7 +279,7 @@ export default function CenterStage({
   return (
     <View className="flex-1 justify-center px-5">
       <View style={{ alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
-        <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} />
+        <CoverStyleToggle value={coverStyle} onChange={setCoverStyle} tvFocused={tvFocusedCover} />
         {coverStyle === 'cassette' ? (
           <PlayingCassetteCover
             uri={coverSrc}

@@ -55,6 +55,7 @@ import type {
   StationState,
 } from '@/lib/types';
 import { useTheme } from '@/theme/ThemeContext';
+import { toggleCoverArtStyle } from './AnimatedMediaCover';
 import CenterStage from './CenterStage';
 import FreqBand, { type BandStop } from './FreqBand';
 import LoginRejected from './LoginRejected';
@@ -95,6 +96,8 @@ const PAGES: readonly BandStop[] = [
 const HOME_INDEX = PAGES.findIndex((p) => p.id === 'now');
 const BOOTH_INDEX = PAGES.findIndex((p) => p.id === 'booth');
 const TIMELINE_INDEX = PAGES.findIndex((p) => p.id === 'timeline');
+const LOCAL_INDEX = PAGES.findIndex((p) => p.id === 'local');
+const REMOTE_INDEX = PAGES.findIndex((p) => p.id === 'remote');
 
 type SheetId = 'panel' | 'sleep' | 'themes' | 'format' | 'about' | 'licenses' | 'lyrics' | 'dlna';
 const SHEET_TITLES: Record<SheetId, string> = {
@@ -575,19 +578,32 @@ export default function PlayerScreen() {
         return;
       }
 
-      // When no sheet is open, navigate between Power, Mute, Page Tabs, Back Panel, and Station Switcher
+      // When no sheet is open, navigate between Power, Mute, Cover Toggle, Local/Remote Content, Page Tabs, Back Panel, and Station Switcher
       const curZone = tvFocusRef.current;
+      const curPage = activeRef.current;
+      const isContentPage = curPage === LOCAL_INDEX || curPage === REMOTE_INDEX;
+
+      // Forward D-Pad events directly into Local/Remote drawer when focused inside content
+      if (curZone === 'content' && isContentPage) {
+        DeviceEventEmitter.emit('HebigatTvContentKey', key);
+        return;
+      }
+
       if (key === 'SELECT') {
-        if (curZone === 'mute') {
+        if (curZone === 'cover') {
+          toggleCoverArtStyle();
+        } else if (curZone === 'mute') {
           toggleMute();
         } else if (curZone === 'panel') {
           setActiveSheet('panel');
         } else if (curZone === 'station') {
           router.push('/stations');
         } else if (curZone === 'tabs') {
-          if (activeRef.current === HOME_INDEX) {
+          if (curPage === HOME_INDEX) {
             setTvFocus('power');
             debouncedTune();
+          } else if (isContentPage) {
+            setTvFocus('content');
           } else {
             setTvFocus('power');
           }
@@ -598,38 +614,66 @@ export default function PlayerScreen() {
       } else if (key === 'DOWN') {
         if (curZone === 'panel' || curZone === 'station') {
           setTvFocus('tabs');
+        } else if (curZone === 'tabs') {
+          if (curPage === HOME_INDEX) {
+            setTvFocus('cover');
+          } else if (isContentPage) {
+            setTvFocus('content');
+          } else {
+            setTvFocus('power');
+          }
+        } else if (curZone === 'cover') {
+          setTvFocus('power');
         } else {
           setTvFocus('power');
         }
       } else if (key === 'UP') {
         if (curZone === 'power' || curZone === 'mute') {
+          if (curPage === HOME_INDEX) {
+            setTvFocus('cover');
+          } else if (isContentPage) {
+            setTvFocus('content');
+          } else {
+            setTvFocus('tabs');
+          }
+        } else if (curZone === 'cover') {
           setTvFocus('tabs');
         } else if (curZone === 'tabs') {
           setTvFocus('panel');
         }
       } else if (key === 'LEFT') {
-        if (curZone === 'mute') {
+        if (curZone === 'cover') {
+          toggleCoverArtStyle();
+        } else if (curZone === 'mute') {
           setTvFocus('power');
         } else if (curZone === 'panel') {
           setTvFocus('station');
         } else {
-          const next = Math.max(0, activeRef.current - 1);
-          if (next !== activeRef.current) goToPage(next);
+          const next = Math.max(0, curPage - 1);
+          if (next !== curPage) goToPage(next);
         }
       } else if (key === 'RIGHT') {
-        if (curZone === 'power') {
+        if (curZone === 'cover') {
+          toggleCoverArtStyle();
+        } else if (curZone === 'power') {
           setTvFocus('mute');
         } else if (curZone === 'station') {
           setTvFocus('panel');
         } else if (curZone === 'panel') {
           setActiveSheet('panel');
         } else {
-          const next = Math.min(PAGES.length - 1, activeRef.current + 1);
-          if (next !== activeRef.current) goToPage(next);
+          const next = Math.min(PAGES.length - 1, curPage + 1);
+          if (next !== curPage) goToPage(next);
         }
       }
     });
-    return () => sub.remove();
+    const exitSub = DeviceEventEmitter.addListener('HebigatTvExitContent', (target: 'tabs' | 'power') => {
+      setTvFocus(target);
+    });
+    return () => {
+      sub.remove();
+      exitSub.remove();
+    };
   }, [
     debouncedTune,
     stop,
@@ -763,6 +807,7 @@ export default function PlayerScreen() {
                     onOpenTimeline={openTimeline}
                     lyrics={stageLyrics}
                     compact={lyricsPresent}
+                    tvFocusedCover={tvFocus === 'cover' && active === HOME_INDEX}
                   />
                   {lyricsPresent ? (
                     <StageLyrics
@@ -791,12 +836,12 @@ export default function PlayerScreen() {
               </View>
               <View style={{ width: pagerW }}>
                 <PagePanel title="Local" sub="bit-perfect local library" topInset={headerInset} bottomInset={barInset}>
-                  <LocalDrawer />
+                  <LocalDrawer tvActive={tvFocus === 'content' && active === LOCAL_INDEX} />
                 </PagePanel>
               </View>
               <View style={{ width: pagerW }}>
                 <PagePanel title="Remote" sub="navidrome • smb • webdav" topInset={headerInset} bottomInset={barInset}>
-                  <RemoteDrawer />
+                  <RemoteDrawer tvActive={tvFocus === 'content' && active === REMOTE_INDEX} />
                 </PagePanel>
               </View>
             </Animated.ScrollView>

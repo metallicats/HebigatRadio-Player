@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  DeviceEventEmitter,
   Modal,
   PermissionsAndroid,
   Platform,
@@ -51,11 +52,12 @@ function formatDuration(ms: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export default function LocalDrawer() {
+export default function LocalDrawer({ tvActive = false }: { tvActive?: boolean }) {
   const { colors } = useTheme();
   const { playQueue, currentTrack, status, stop, isTrackLiked } = useBitPerfectPlayer();
 
   const [subTab, setSubTab] = useState<'tracks' | 'playlists'>('tracks');
+  const [tvIdx, setTvIdx] = useState(0);
   const [tracks, setTracks] = useState<LocalTrack[]>([]);
   const [loading, setLoading] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -280,6 +282,73 @@ export default function LocalDrawer() {
 
   const selectedPlaylist = playlists.find((p) => p.id === selectedPlaylistId) ?? null;
 
+  // Fire TV Stick / Android TV D-Pad navigation inside Local tab
+  useEffect(() => {
+    setTvIdx(0);
+  }, [subTab, selectedPlaylistId, tvActive]);
+
+  useEffect(() => {
+    if (!tvActive) return;
+    const sub = DeviceEventEmitter.addListener('HebigatTvContentKey', (key: string) => {
+      const listLen =
+        subTab === 'tracks'
+          ? filtered.length
+          : selectedPlaylist
+            ? selectedPlaylist.tracks.length
+            : playlists.length;
+
+      if (key === 'UP') {
+        if (tvIdx <= 0) {
+          DeviceEventEmitter.emit('HebigatTvExitContent', 'tabs');
+        } else {
+          setTvIdx(tvIdx - 1);
+        }
+      } else if (key === 'DOWN') {
+        if (listLen === 0 || tvIdx >= listLen - 1) {
+          DeviceEventEmitter.emit('HebigatTvExitContent', 'power');
+        } else {
+          setTvIdx(tvIdx + 1);
+        }
+      } else if (key === 'LEFT') {
+        if (selectedPlaylist) {
+          setSelectedPlaylistId(null);
+        } else if (subTab === 'playlists') {
+          setSubTab('tracks');
+        } else {
+          DeviceEventEmitter.emit('HebigatTvExitContent', 'tabs');
+        }
+      } else if (key === 'RIGHT') {
+        if (!selectedPlaylist && subTab === 'tracks') {
+          setSubTab('playlists');
+          void reloadPlaylists();
+        }
+      } else if (key === 'SELECT') {
+        if (subTab === 'tracks') {
+          if (tvIdx >= 0 && tvIdx < playableQueue.length) {
+            void playQueue(playableQueue, tvIdx);
+          }
+        } else if (selectedPlaylist) {
+          if (tvIdx >= 0 && tvIdx < selectedPlaylist.tracks.length) {
+            const q: PlayableTrack[] = selectedPlaylist.tracks.map((tr, i) => ({
+              id: `pl:${selectedPlaylist.id}:${i}:${tr.uri}`,
+              title: tr.title,
+              artist: tr.artist,
+              album: tr.album,
+              uri: tr.uri,
+              artworkUrl: tr.artworkUrl,
+              durationMs: tr.durationMs,
+              source: 'local',
+            }));
+            void playQueue(q, tvIdx);
+          }
+        } else if (tvIdx >= 0 && tvIdx < playlists.length) {
+          setSelectedPlaylistId(playlists[tvIdx].id);
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [tvActive, tvIdx, subTab, filtered.length, playableQueue, playQueue, selectedPlaylist, playlists, reloadPlaylists]);
+
   const startSyncToNavidrome = async () => {
     if (!selectedPlaylist) return;
     const allServers = await loadRemoteServers();
@@ -483,6 +552,7 @@ export default function LocalDrawer() {
             {filtered.map((item, idx) => {
               const playable = playableQueue[idx];
               const isCurrent = currentTrack?.id === playable.id;
+              const isTvFocused = tvActive && subTab === 'tracks' && tvIdx === idx;
               const ext = item.fileName.split('.').pop()?.toUpperCase() || 'AUDIO';
               return (
                 <Pressable
@@ -495,9 +565,13 @@ export default function LocalDrawer() {
                     paddingHorizontal: 10,
                     paddingVertical: 10,
                     borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: isCurrent ? colors.accent : colors.softBorder,
-                    backgroundColor: isCurrent ? `${colors.accent}18` : `${colors.ink}06`,
+                    borderWidth: isTvFocused ? 2 : 1,
+                    borderColor: isTvFocused || isCurrent ? colors.accent : colors.softBorder,
+                    backgroundColor: isTvFocused
+                      ? `${colors.accent}2E`
+                      : isCurrent
+                        ? `${colors.accent}18`
+                        : `${colors.ink}06`,
                   }}
                 >
                   <Disc3 size={17} color={isCurrent ? colors.accent : colors.muted} />
@@ -718,6 +792,7 @@ export default function LocalDrawer() {
                   source: 'local',
                 }));
                 const isCurrent = currentTrack?.uri === tr.uri;
+                const isTvFocused = tvActive && subTab === 'playlists' && selectedPlaylist !== null && tvIdx === idx;
                 return (
                   <Pressable
                     key={`${tr.uri}-${idx}`}
@@ -728,9 +803,13 @@ export default function LocalDrawer() {
                       gap: 10,
                       padding: 10,
                       borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: isCurrent ? colors.accent : colors.softBorder,
-                      backgroundColor: isCurrent ? `${colors.accent}18` : `${colors.ink}06`,
+                      borderWidth: isTvFocused ? 2 : 1,
+                      borderColor: isTvFocused || isCurrent ? colors.accent : colors.softBorder,
+                      backgroundColor: isTvFocused
+                        ? `${colors.accent}2E`
+                        : isCurrent
+                          ? `${colors.accent}18`
+                          : `${colors.ink}06`,
                     }}
                   >
                     <Disc3 size={16} color={isCurrent ? colors.accent : colors.muted} />
@@ -806,7 +885,9 @@ export default function LocalDrawer() {
             </View>
           ) : (
             <View style={{ gap: 8 }}>
-              {playlists.map((pl) => (
+              {playlists.map((pl, idx) => {
+                const isTvFocused = tvActive && subTab === 'playlists' && selectedPlaylist === null && tvIdx === idx;
+                return (
                 <View
                   key={pl.id}
                   style={{
@@ -815,9 +896,9 @@ export default function LocalDrawer() {
                     gap: 10,
                     padding: 12,
                     borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: colors.softBorder,
-                    backgroundColor: `${colors.ink}06`,
+                    borderWidth: isTvFocused ? 2 : 1,
+                    borderColor: isTvFocused ? colors.accent : colors.softBorder,
+                    backgroundColor: isTvFocused ? `${colors.accent}2E` : `${colors.ink}06`,
                   }}
                 >
                   <Pressable
@@ -839,7 +920,8 @@ export default function LocalDrawer() {
                     <Trash2 size={15} color={colors.muted} />
                   </Pressable>
                 </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>

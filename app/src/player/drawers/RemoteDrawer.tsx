@@ -17,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Pressable, Text, TextInput, View } from 'react-native';
 import {
   checkLocalFileExists,
   downloadHttpToMusic,
@@ -63,7 +63,7 @@ function formatDuration(ms?: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export default function RemoteDrawer() {
+export default function RemoteDrawer({ tvActive = false }: { tvActive?: boolean }) {
   const { colors } = useTheme();
   const { playQueue, currentTrack, isTrackLiked } = useBitPerfectPlayer();
 
@@ -71,6 +71,7 @@ export default function RemoteDrawer() {
   const [selectedProtocol, setSelectedProtocol] = useState<RemoteProtocol>('navidrome');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingServerId, setEditingServerId] = useState<string | null>(null);
+  const [tvIdx, setTvIdx] = useState(0);
 
   // Add server form state
   const [nameInput, setNameInput] = useState('');
@@ -511,6 +512,107 @@ export default function RemoteDrawer() {
   const filteredServers = servers.filter((s) => s.protocol === selectedProtocol);
   const showingNavTrackList = Boolean(selectedAlbum || selectedNavPlaylist);
 
+  // Fire TV Stick / Android TV D-Pad navigation inside Remote tab
+  useEffect(() => {
+    setTvIdx(0);
+  }, [activeServer?.id, selectedProtocol, navSection, selectedAlbum?.id, selectedNavPlaylist?.id, currentPath, tvActive]);
+
+  useEffect(() => {
+    if (!tvActive) return;
+    const sub = DeviceEventEmitter.addListener('HebigatTvContentKey', (key: string) => {
+      const listLen = !activeServer
+        ? filteredServers.length
+        : activeServer.protocol === 'navidrome'
+          ? showingNavTrackList
+            ? navTracks.length
+            : navSection === 'albums'
+              ? albums.length
+              : navPlaylists.length
+          : entries.length;
+
+      if (key === 'UP') {
+        if (tvIdx <= 0) {
+          DeviceEventEmitter.emit('HebigatTvExitContent', 'tabs');
+        } else {
+          setTvIdx(tvIdx - 1);
+        }
+      } else if (key === 'DOWN') {
+        if (listLen === 0 || tvIdx >= listLen - 1) {
+          DeviceEventEmitter.emit('HebigatTvExitContent', 'power');
+        } else {
+          setTvIdx(tvIdx + 1);
+        }
+      } else if (key === 'LEFT') {
+        if (!activeServer) {
+          const pIdx = PROTOCOLS.findIndex((p) => p.id === selectedProtocol);
+          if (pIdx > 0) setSelectedProtocol(PROTOCOLS[pIdx - 1].id);
+        } else if (activeServer.protocol === 'navidrome') {
+          if (showingNavTrackList) {
+            setSelectedAlbum(null);
+            setSelectedNavPlaylist(null);
+            setNavTracks([]);
+          } else if (navSection === 'playlists') {
+            setNavSection('albums');
+          } else {
+            setActiveServer(null);
+          }
+        } else {
+          goParentDir();
+        }
+      } else if (key === 'RIGHT') {
+        if (!activeServer) {
+          const pIdx = PROTOCOLS.findIndex((p) => p.id === selectedProtocol);
+          if (pIdx < PROTOCOLS.length - 1) setSelectedProtocol(PROTOCOLS[pIdx + 1].id);
+        } else if (activeServer.protocol === 'navidrome' && !showingNavTrackList && navSection === 'albums') {
+          setNavSection('playlists');
+        }
+      } else if (key === 'SELECT') {
+        if (!activeServer) {
+          const srv = filteredServers[tvIdx];
+          if (srv) void openServer(srv);
+        } else if (activeServer.protocol === 'navidrome') {
+          if (showingNavTrackList) {
+            if (tvIdx >= 0 && tvIdx < navTracks.length) void playQueue(navTracks, tvIdx);
+          } else if (navSection === 'albums') {
+            const alb = albums[tvIdx];
+            if (alb) void handleOpenAlbum(alb);
+          } else {
+            const pl = navPlaylists[tvIdx];
+            if (pl) void handleOpenNavPlaylist(pl);
+          }
+        } else {
+          const entry = entries[tvIdx];
+          if (entry) {
+            if (entry.isDirectory) {
+              void openDirectory(activeServer, entry.path);
+            } else if (entry.track) {
+              const fileTracks = entries
+                .filter((e) => !e.isDirectory && e.track)
+                .map((e) => e.track!);
+              const idx = fileTracks.findIndex((t) => t.id === entry.track!.id);
+              void playQueue(fileTracks, Math.max(0, idx));
+            }
+          }
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [
+    tvActive,
+    tvIdx,
+    activeServer,
+    selectedProtocol,
+    filteredServers,
+    showingNavTrackList,
+    navSection,
+    navTracks,
+    albums,
+    navPlaylists,
+    entries,
+    playQueue,
+    openDirectory,
+  ]);
+
   return (
     <View style={{ gap: 12 }}>
       <BitPerfectMiniPlayer />
@@ -604,6 +706,7 @@ export default function RemoteDrawer() {
 
                 {navTracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id;
+                  const isTvFocused = tvActive && showingNavTrackList && tvIdx === idx;
                   const liked = isTrackLiked(track);
                   return (
                     <Pressable
@@ -615,9 +718,13 @@ export default function RemoteDrawer() {
                         gap: 8,
                         padding: 10,
                         borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: isCurrent ? colors.accent : colors.softBorder,
-                        backgroundColor: isCurrent ? `${colors.accent}18` : `${colors.ink}06`,
+                        borderWidth: isTvFocused ? 2 : 1,
+                        borderColor: isTvFocused || isCurrent ? colors.accent : colors.softBorder,
+                        backgroundColor: isTvFocused
+                          ? `${colors.accent}2E`
+                          : isCurrent
+                            ? `${colors.accent}18`
+                            : `${colors.ink}06`,
                       }}
                     >
                       <Disc3 size={16} color={isCurrent ? colors.accent : colors.muted} />
@@ -753,7 +860,9 @@ export default function RemoteDrawer() {
 
                 {navSection === 'albums' ? (
                   <View style={{ gap: 6 }}>
-                    {albums.map((album) => (
+                    {albums.map((album, idx) => {
+                      const isTvFocused = tvActive && !showingNavTrackList && navSection === 'albums' && tvIdx === idx;
+                      return (
                       <Pressable
                         key={album.id}
                         onPress={() => void handleOpenAlbum(album)}
@@ -763,9 +872,9 @@ export default function RemoteDrawer() {
                           gap: 10,
                           padding: 10,
                           borderRadius: 10,
-                          borderWidth: 1,
-                          borderColor: colors.softBorder,
-                          backgroundColor: `${colors.ink}06`,
+                          borderWidth: isTvFocused ? 2 : 1,
+                          borderColor: isTvFocused ? colors.accent : colors.softBorder,
+                          backgroundColor: isTvFocused ? `${colors.accent}2E` : `${colors.ink}06`,
                         }}
                       >
                         <Music size={16} color={colors.accent} />
@@ -778,7 +887,8 @@ export default function RemoteDrawer() {
                           </Text>
                         </View>
                       </Pressable>
-                    ))}
+                      );
+                    })}
                   </View>
                 ) : (
                   <View style={{ gap: 6 }}>
@@ -787,7 +897,9 @@ export default function RemoteDrawer() {
                         No playlists found on this Navidrome server.
                       </Text>
                     ) : (
-                      navPlaylists.map((pl) => (
+                      navPlaylists.map((pl, idx) => {
+                        const isTvFocused = tvActive && !showingNavTrackList && navSection === 'playlists' && tvIdx === idx;
+                        return (
                         <Pressable
                           key={pl.id}
                           onPress={() => void handleOpenNavPlaylist(pl)}
@@ -797,9 +909,9 @@ export default function RemoteDrawer() {
                             gap: 10,
                             padding: 10,
                             borderRadius: 10,
-                            borderWidth: 1,
-                            borderColor: colors.softBorder,
-                            backgroundColor: `${colors.ink}06`,
+                            borderWidth: isTvFocused ? 2 : 1,
+                            borderColor: isTvFocused ? colors.accent : colors.softBorder,
+                            backgroundColor: isTvFocused ? `${colors.accent}2E` : `${colors.ink}06`,
                           }}
                         >
                           <ListMusic size={16} color={colors.accent} />
@@ -812,7 +924,8 @@ export default function RemoteDrawer() {
                             </Text>
                           </View>
                         </Pressable>
-                      ))
+                        );
+                      })
                     )}
                   </View>
                 )}
@@ -831,8 +944,9 @@ export default function RemoteDrawer() {
                   No folders or audio files found in this directory.
                 </Text>
               ) : null}
-              {entries.map((entry) => {
+              {entries.map((entry, idx) => {
                 const isCurrent = entry.track && currentTrack?.id === entry.track.id;
+                const isTvFocused = tvActive && activeServer !== null && activeServer.protocol !== 'navidrome' && tvIdx === idx;
                 return (
                   <Pressable
                     key={entry.id}
@@ -853,9 +967,13 @@ export default function RemoteDrawer() {
                       gap: 8,
                       padding: 10,
                       borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: isCurrent ? colors.accent : colors.softBorder,
-                      backgroundColor: isCurrent ? `${colors.accent}18` : `${colors.ink}06`,
+                      borderWidth: isTvFocused ? 2 : 1,
+                      borderColor: isTvFocused || isCurrent ? colors.accent : colors.softBorder,
+                      backgroundColor: isTvFocused
+                        ? `${colors.accent}2E`
+                        : isCurrent
+                          ? `${colors.accent}18`
+                          : `${colors.ink}06`,
                     }}
                   >
                     {entry.isDirectory ? (
@@ -1140,7 +1258,9 @@ export default function RemoteDrawer() {
             </View>
           ) : (
             <View style={{ gap: 8 }}>
-              {filteredServers.map((srv) => (
+              {filteredServers.map((srv, idx) => {
+                const isTvFocused = tvActive && activeServer === null && tvIdx === idx;
+                return (
                 <View
                   key={srv.id}
                   style={{
@@ -1149,9 +1269,9 @@ export default function RemoteDrawer() {
                     gap: 10,
                     padding: 12,
                     borderRadius: 10,
-                    borderWidth: 1,
-                    borderColor: colors.softBorder,
-                    backgroundColor: `${colors.ink}06`,
+                    borderWidth: isTvFocused ? 2 : 1,
+                    borderColor: isTvFocused ? colors.accent : colors.softBorder,
+                    backgroundColor: isTvFocused ? `${colors.accent}2E` : `${colors.ink}06`,
                   }}
                 >
                   <Pressable
@@ -1176,7 +1296,8 @@ export default function RemoteDrawer() {
                     <Trash2 size={15} color={colors.muted} />
                   </Pressable>
                 </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>

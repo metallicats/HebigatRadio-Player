@@ -8,7 +8,7 @@ import { SCALE_MAX, type SignalQuality } from '@/hooks/useSignal';
 import type { PlayerStatus } from '@/hooks/usePlayer';
 import { useTheme } from '@/theme/ThemeContext';
 
-export type TvFocusZone = 'power' | 'mute' | 'tabs' | 'panel' | 'station';
+export type TvFocusZone = 'power' | 'mute' | 'tabs' | 'panel' | 'station' | 'cover' | 'content';
 
 export interface TransportBarProps {
   tunedIn: boolean;
