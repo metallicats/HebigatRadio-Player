@@ -1,4 +1,4 @@
-name: Build Test APK (Local & Remote Bit-Perfect)
+name: Build Android Release (Play Store AAB & APK)
 
 on:
   workflow_dispatch:
@@ -8,9 +8,9 @@ on:
 
 jobs:
   build-apk:
-    name: Build Signed Test APK
+    name: Build Signed Play Store AAB & APK
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -47,7 +47,7 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/upload-keystore.jks
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release AAB & APK
         working-directory: app/android
         env:
           ANDROID_KEYSTORE_PATH: /tmp/upload-keystore.jks
@@ -56,17 +56,20 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --no-daemon
 
-      - name: Prepare APK Artifact
+      - name: Prepare Release Artifacts
         run: |
           mkdir -p dist
-          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.0.2-local-remote-bitperfect.apk
+          cp app/android/app/build/outputs/bundle/release/app-release.aab dist/HebigatRadio-v1.1.0-vc21-playstore.aab
+          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.1.0-vc21-android.apk
           ls -lh dist/
 
-      - name: Upload Test APK
+      - name: Upload Play Store AAB & APK
         uses: actions/upload-artifact@v4
         with:
-          name: HebigatRadio-LocalRemote-Test-APK
-          path: dist/HebigatRadio-v1.0.2-local-remote-bitperfect.apk
+          name: HebigatRadio-v1.1.0-vc21-playstore-release
+          path: |
+            dist/HebigatRadio-v1.1.0-vc21-playstore.aab
+            dist/HebigatRadio-v1.1.0-vc21-android.apk
           if-no-files-found: error

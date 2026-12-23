@@ -3,7 +3,7 @@
     "name": "Hebigat Radio",
     "slug": "subwave",
     "scheme": "hebigatradio",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -40,7 +40,7 @@
     },
     "android": {
       "package": "com.didaskitchen.hebigatradio",
-      "versionCode": 8,
+      "versionCode": 21,
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/android-icon-foreground.png",
