@@ -61,15 +61,15 @@ jobs:
       - name: Prepare Release Artifacts
         run: |
           mkdir -p dist
-          cp app/android/app/build/outputs/bundle/release/app-release.aab dist/HebigatRadio-v1.1.0-vc21-playstore.aab
-          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.1.0-vc21-android.apk
+          cp app/android/app/build/outputs/bundle/release/app-release.aab dist/HebigatRadio-v1.1.0-vc30-playstore.aab
+          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.1.0-vc30-android.apk
           ls -lh dist/
 
       - name: Upload Play Store AAB & APK
         uses: actions/upload-artifact@v4
         with:
-          name: HebigatRadio-v1.1.0-vc21-playstore-release
+          name: HebigatRadio-v1.1.0-vc30-playstore-release
           path: |
-            dist/HebigatRadio-v1.1.0-vc21-playstore.aab
-            dist/HebigatRadio-v1.1.0-vc21-android.apk
+            dist/HebigatRadio-v1.1.0-vc30-playstore.aab
+            dist/HebigatRadio-v1.1.0-vc30-android.apk
           if-no-files-found: error

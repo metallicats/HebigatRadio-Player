@@ -40,7 +40,7 @@
     },
     "android": {
       "package": "com.didaskitchen.hebigatradio",
-      "versionCode": 21,
+      "versionCode": 30,
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/android-icon-foreground.png",
