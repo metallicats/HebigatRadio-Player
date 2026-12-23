@@ -9,6 +9,7 @@ const SERVERS_KEY = '@hebigatradio/remote-servers-v1';
 const LIKES_KEY = '@hebigatradio/track-likes-v1';
 const PLAYLISTS_KEY = '@hebigatradio/local-playlists-v1';
 const COVER_STYLE_KEY = '@hebigatradio/cover-art-style-v1';
+const MA_SERVER_KEY = '@hebigatradio/music-assistant-server-v1';
 
 interface BackupBundle {
   version: 1;
@@ -16,6 +17,7 @@ interface BackupBundle {
   likedOverrides?: Record<string, boolean>;
   localPlaylists?: LocalPlaylist[];
   coverArtStyle?: CoverArtStyle;
+  musicAssistantServer?: { url: string; name?: string; token?: string } | null;
 }
 
 let restorePromise: Promise<void> | null = null;
@@ -28,13 +30,14 @@ export function ensureSettingsRestored(): Promise<void> {
   if (restorePromise) return restorePromise;
   restorePromise = (async () => {
     try {
-      const [hasServers, hasPlaylists, hasLikes, hasCover] = await Promise.all([
+      const [hasServers, hasPlaylists, hasLikes, hasCover, hasMa] = await Promise.all([
         AsyncStorage.getItem(SERVERS_KEY),
         AsyncStorage.getItem(PLAYLISTS_KEY),
         AsyncStorage.getItem(LIKES_KEY),
         AsyncStorage.getItem(COVER_STYLE_KEY),
+        AsyncStorage.getItem(MA_SERVER_KEY),
       ]);
-      if (hasServers || hasPlaylists || hasLikes || hasCover) return;
+      if (hasServers || hasPlaylists || hasLikes || hasCover || hasMa) return;
 
       const rawBackup = await loadPersistentSettings();
       if (!rawBackup) return;
@@ -54,6 +57,9 @@ export function ensureSettingsRestored(): Promise<void> {
       if (parsed.coverArtStyle === 'cd' || parsed.coverArtStyle === 'cassette') {
         writes.push(AsyncStorage.setItem(COVER_STYLE_KEY, parsed.coverArtStyle));
       }
+      if (parsed.musicAssistantServer && parsed.musicAssistantServer.url) {
+        writes.push(AsyncStorage.setItem(MA_SERVER_KEY, JSON.stringify(parsed.musicAssistantServer)));
+      }
       await Promise.all(writes);
     } catch {
       // Best-effort restore
@@ -64,11 +70,12 @@ export function ensureSettingsRestored(): Promise<void> {
 
 export async function mirrorAllSettingsToBackup(): Promise<void> {
   try {
-    const [rawServers, rawPlaylists, rawLikes, rawCover] = await Promise.all([
+    const [rawServers, rawPlaylists, rawLikes, rawCover, rawMa] = await Promise.all([
       AsyncStorage.getItem(SERVERS_KEY),
       AsyncStorage.getItem(PLAYLISTS_KEY),
       AsyncStorage.getItem(LIKES_KEY),
       AsyncStorage.getItem(COVER_STYLE_KEY),
+      AsyncStorage.getItem(MA_SERVER_KEY),
     ]);
     const bundle: BackupBundle = {
       version: 1,
@@ -76,6 +83,7 @@ export async function mirrorAllSettingsToBackup(): Promise<void> {
       localPlaylists: rawPlaylists ? JSON.parse(rawPlaylists) : [],
       likedOverrides: rawLikes ? JSON.parse(rawLikes) : {},
       coverArtStyle: rawCover === 'cassette' ? 'cassette' : 'cd',
+      musicAssistantServer: rawMa ? JSON.parse(rawMa) : null,
     };
     await savePersistentSettings(JSON.stringify(bundle, null, 2));
   } catch {

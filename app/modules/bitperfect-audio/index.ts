@@ -61,6 +61,13 @@ export interface DeleteFileResult {
   error: string | null;
 }
 
+export interface DiscoveredMaServer {
+  name: string;
+  url: string;
+  host: string;
+  port: number;
+}
+
 export interface AudioFileMetadata {
   uri: string;
   title?: string | null;
@@ -275,6 +282,11 @@ export async function savePersistentSettings(json: string): Promise<boolean> {
 export async function loadPersistentSettings(): Promise<string | null> {
   if (!nativeMod) return null;
   return nativeMod.loadPersistentSettings();
+}
+
+export async function scanMusicAssistantServers(): Promise<DiscoveredMaServer[]> {
+  if (!nativeMod) return [];
+  return nativeMod.scanMusicAssistantServers();
 }
 
 export function addPlaybackStateListener(

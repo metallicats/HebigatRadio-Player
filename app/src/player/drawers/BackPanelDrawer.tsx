@@ -1,6 +1,6 @@
 // AirPlay, Cast and DLNA outputs.
 
-import { AudioLines, ChevronRight, FileText, Info, MoonStar, Palette, Radio } from 'lucide-react-native';
+import { AudioLines, ChevronRight, FileText, Info, MoonStar, Palette, Radio, Server } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { CastButton } from 'react-native-google-cast';
@@ -15,6 +15,9 @@ export interface BackPanelDrawerProps {
   dlnaConnected?: boolean;
   dlnaDeviceName?: string | null;
   onOpenDlna?: () => void;
+  maConnected?: boolean;
+  maPlayerName?: string | null;
+  onOpenMusicAssistant?: () => void;
   sleepActive: boolean;
   sleepRemainingSec: number | null;
   themeName: string | null;
@@ -36,6 +39,9 @@ export default function BackPanelDrawer({
   dlnaConnected,
   dlnaDeviceName,
   onOpenDlna,
+  maConnected,
+  maPlayerName,
+  onOpenMusicAssistant,
   sleepActive,
   sleepRemainingSec,
   themeName,
@@ -50,6 +56,7 @@ export default function BackPanelDrawer({
   const { colors } = useTheme();
   let rowIdx = 0;
   const idxDlna = rowIdx++;
+  const idxMa = rowIdx++;
   const idxSleep = rowIdx++;
   const idxFormat = formatLabel != null ? rowIdx++ : -1;
   const idxThemes = rowIdx++;
@@ -60,7 +67,7 @@ export default function BackPanelDrawer({
     <View>
       <View style={{ marginBottom: 18 }}>
         <SectionLabel text="OUTPUT" />
-        <View className="flex-row" style={{ gap: 12, marginTop: 8 }}>
+        <View className="flex-row" style={{ gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
           {Platform.OS === 'ios' ? (
             <Socket label="AIRPLAY" sub="HomePod · Apple TV">
               <AirplayButton
@@ -89,6 +96,15 @@ export default function BackPanelDrawer({
             onPress={onOpenDlna}
           >
             <Radio size={22} color={dlnaConnected || tvFocusIndex === idxDlna ? colors.accent : colors.ink} />
+          </Socket>
+          <Socket
+            label="MUSIC ASST"
+            sub={maPlayerName ? `→ ${maPlayerName}` : 'Scan Servers'}
+            active={!!maConnected}
+            tvFocused={tvFocusIndex === idxMa}
+            onPress={onOpenMusicAssistant}
+          >
+            <Server size={22} color={maConnected || tvFocusIndex === idxMa ? colors.accent : colors.ink} />
           </Socket>
         </View>
       </View>

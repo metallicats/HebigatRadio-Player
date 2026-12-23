@@ -74,6 +74,7 @@ import BoothDrawer from './drawers/BoothDrawer';
 import FormatDrawer from './drawers/FormatDrawer';
 import LocalDrawer from './drawers/LocalDrawer';
 import LyricsDrawer from './drawers/LyricsDrawer';
+import MusicAssistantDrawer from './drawers/MusicAssistantDrawer';
 import RemoteDrawer from './drawers/RemoteDrawer';
 import RequestDrawer from './drawers/RequestDrawer';
 import ScheduleDrawer from './drawers/ScheduleDrawer';
@@ -99,7 +100,7 @@ const TIMELINE_INDEX = PAGES.findIndex((p) => p.id === 'timeline');
 const LOCAL_INDEX = PAGES.findIndex((p) => p.id === 'local');
 const REMOTE_INDEX = PAGES.findIndex((p) => p.id === 'remote');
 
-type SheetId = 'panel' | 'sleep' | 'themes' | 'format' | 'about' | 'licenses' | 'lyrics' | 'dlna';
+type SheetId = 'panel' | 'sleep' | 'themes' | 'format' | 'about' | 'licenses' | 'lyrics' | 'dlna' | 'music_assistant';
 const SHEET_TITLES: Record<SheetId, string> = {
   panel: 'Back panel',
   sleep: 'Sleep timer',
@@ -109,6 +110,7 @@ const SHEET_TITLES: Record<SheetId, string> = {
   licenses: 'Open Source Licenses',
   lyrics: 'Lyrics',
   dlna: 'DLNA / UPnP Speakers',
+  music_assistant: 'Music Assistant',
 };
 
 const SchedulePage = memo(function SchedulePage({
@@ -428,6 +430,7 @@ export default function PlayerScreen() {
 
   // Share one sheet to avoid competing dismissal callbacks.
   const [activeSheet, setActiveSheet] = useState<SheetId | null>(null);
+  const [maPlayerName, setMaPlayerName] = useState<string | null>(null);
   const activeSheetRef = useRef<SheetId | null>(null);
   const [sheetIndex, setSheetIndex] = useState(0);
   const sheetIndexRef = useRef(0);
@@ -499,6 +502,7 @@ export default function PlayerScreen() {
               dlna.startScan();
               setActiveSheet('dlna');
             },
+            () => setActiveSheet('music_assistant'),
             () => setActiveSheet('sleep'),
             ...(streamFormatLabel != null ? [() => setActiveSheet('format')] : []),
             () => setActiveSheet('themes'),
@@ -864,7 +868,7 @@ export default function PlayerScreen() {
             djName={djName}
             activeShow={activeShow}
             onOpenPanel={() => setActiveSheet('panel')}
-            panelActive={sleep.active || cast.connected || dlna.connected}
+            panelActive={sleep.active || cast.connected || dlna.connected || Boolean(maPlayerName)}
             tvFocusedPanel={tvFocus === 'panel'}
             tvFocusedStation={tvFocus === 'station'}
           />
@@ -894,7 +898,7 @@ export default function PlayerScreen() {
             latencyMs={signal.latencyMs}
             signalQuality={signal.quality}
             listeners={listenerCount}
-            castingTo={dlna.deviceName || cast.deviceName}
+            castingTo={maPlayerName || dlna.deviceName || cast.deviceName}
             tvFocus={tvFocus}
           />
         </View>
@@ -926,6 +930,9 @@ export default function PlayerScreen() {
               dlna.startScan();
               setActiveSheet('dlna');
             }}
+            maConnected={Boolean(maPlayerName)}
+            maPlayerName={maPlayerName}
+            onOpenMusicAssistant={() => setActiveSheet('music_assistant')}
             sleepActive={sleep.active}
             sleepRemainingSec={sleep.remainingSec}
             themeName={themeName}
@@ -974,6 +981,16 @@ export default function PlayerScreen() {
             onConnect={dlna.connectDevice}
             onDisconnect={dlna.disconnect}
             onAddManualIp={dlna.addManualDevice}
+            onBack={() => setActiveSheet('panel')}
+          />
+        ) : null}
+        {activeSheet === 'music_assistant' ? (
+          <MusicAssistantDrawer
+            radioStreamUrl={api ? api.streamUrl(streamFormat.format ?? 'flac') : null}
+            stationName={stationName}
+            activePlayerName={maPlayerName}
+            onActivePlayerChange={setMaPlayerName}
+            onPauseLocalRadio={stop}
             onBack={() => setActiveSheet('panel')}
           />
         ) : null}

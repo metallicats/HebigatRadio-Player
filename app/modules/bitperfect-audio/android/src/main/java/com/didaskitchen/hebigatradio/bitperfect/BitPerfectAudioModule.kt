@@ -220,6 +220,12 @@ class BitPerfectAudioModule : Module() {
             SettingsBackupStore.loadSettingsJson(ctx)
         }
 
+        AsyncFunction("scanMusicAssistantServers") {
+            val ctx = appContext.reactContext?.applicationContext
+                ?: throw IllegalStateException("Android context unavailable")
+            MusicAssistantScanner.scanServers(ctx)
+        }
+
         OnDestroy {
             runCatching { engine?.stop() }
             SmbProxyServer.stopProxy()

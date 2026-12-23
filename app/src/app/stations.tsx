@@ -5,14 +5,11 @@
 
 import { router } from 'expo-router';
 import { ChevronRight, KeyRound, Trash2, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import LiveDot from '@/components/LiveDot';
-import StationLiveStatus from '@/components/StationLiveStatus';
 import { useStation } from '@/config/StationContext';
 import { normalizeBase } from '@/lib/api';
-import { fetchDirectory, type DirectoryStation } from '@/lib/directory';
 import type { StationRef } from '@/lib/station';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -33,13 +30,6 @@ function Divider({ children }: { children: string }) {
 export default function Stations() {
   const { recents, featured, base, name, selectStation, forgetStation } = useStation();
   const { colors } = useTheme();
-  const [directory, setDirectory] = useState<DirectoryStation[]>([]);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchDirectory(ctrl.signal).then((list) => setDirectory(list));
-    return () => ctrl.abort();
-  }, []);
 
   const switchTo = async (ref: StationRef) => {
     try {
@@ -78,10 +68,6 @@ export default function Stations() {
   const editLogin = (st: StationRef) =>
     router.push({ pathname: '/station-login', params: { url: st.url, name: st.name } });
 
-  // Check station health in onboarding before tuning in.
-  const discover = (st: DirectoryStation) =>
-    router.push({ pathname: '/onboarding', params: { url: st.url, name: st.name } });
-
   const currentUrl = base;
   // If an active station was forgotten, use its host as the display name.
   const currentName =
@@ -92,14 +78,6 @@ export default function Stations() {
   const seen = new Set<string>();
   const recentRows = others.filter((r) => {
     const k = normalizeBase(r.url);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-
-  if (currentUrl) seen.add(normalizeBase(currentUrl));
-  const discoverRows = directory.filter((st) => {
-    const k = normalizeBase(st.url);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -197,34 +175,6 @@ export default function Stations() {
                   <Trash2 size={15} color={colors.muted} />
                 </Pressable>
               ) : null}
-              <ChevronRight size={15} color={colors.muted} />
-            </Pressable>
-          );
-        })}
-
-        {discoverRows.length ? <Divider>Discover</Divider> : null}
-        {discoverRows.map((st) => {
-          const sub = [st.location, st.genre].filter(Boolean).join(' · ');
-          return (
-            <Pressable
-              key={st.slug || st.url}
-              onPress={() => discover(st)}
-              accessibilityRole="button"
-              accessibilityLabel={`Tune in to ${st.name}`}
-              className="flex-row items-center"
-              style={{ gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.softBorder }}
-            >
-              <View className="flex-1">
-                <Text className="font-body-semibold text-ink" style={{ fontSize: 14 }} numberOfLines={1}>
-                  {st.name}
-                </Text>
-                <Text className="font-mono text-muted" style={{ fontSize: 11 }} numberOfLines={1}>
-                  {sub || stripProto(st.url)}
-                </Text>
-                <View style={{ marginTop: 4 }}>
-                  <StationLiveStatus url={st.url} />
-                </View>
-              </View>
               <ChevronRight size={15} color={colors.muted} />
             </Pressable>
           );
