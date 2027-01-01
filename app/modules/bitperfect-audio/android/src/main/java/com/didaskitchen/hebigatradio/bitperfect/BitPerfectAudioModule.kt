@@ -240,6 +240,7 @@ class BitPerfectAudioModule : Module() {
         "state" to s.state,
         "uri" to s.uri,
         "artworkUri" to s.artworkUri,
+        "year" to s.year,
         "positionMs" to s.positionMs.toDouble(),
         "durationMs" to s.durationMs.toDouble(),
         "sourceSampleRate" to s.sourceSampleRate,

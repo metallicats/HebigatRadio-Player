@@ -178,6 +178,7 @@ export default function BitPerfectMiniPlayer() {
   const routeHighlighted = status.isBitPerfect || routeInfo.isUsbDac || routeInfo.isBluetooth;
   const resolvedArtworkUri = status.artworkUri || currentTrack?.artworkUrl;
   const artworkHeaders = status.artworkUri ? undefined : currentTrack?.headers;
+  const resolvedYear = currentTrack?.year || status.year || null;
 
   return (
     <View style={{ gap: 10, marginBottom: 14 }}>
@@ -308,6 +309,7 @@ export default function BitPerfectMiniPlayer() {
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
                 {currentTrack.artist}
                 {currentTrack.album ? ` · ${currentTrack.album}` : ''}
+                {resolvedYear ? ` · ${resolvedYear}` : ''}
               </Text>
             </View>
 

@@ -21,6 +21,7 @@ internal object LocalLibraryScanner {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.SIZE,
@@ -41,6 +42,7 @@ internal object LocalLibraryScanner {
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
@@ -63,6 +65,8 @@ internal object LocalLibraryScanner {
                     ?: "Unknown Artist"
                 val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
                     ?: "Local Library"
+                val yearInt = if (yearCol >= 0) cursor.getInt(yearCol) else 0
+                val year = if (yearInt > 0) yearInt.toString() else null
                 val folder = if (relPathCol >= 0) cursor.getString(relPathCol) ?: "" else ""
                 val size = cursor.getLong(sizeCol)
 
@@ -88,6 +92,7 @@ internal object LocalLibraryScanner {
                         "title" to title,
                         "artist" to artist,
                         "album" to album,
+                        "year" to year,
                         "durationMs" to duration,
                         "mimeType" to mime,
                         "size" to size,

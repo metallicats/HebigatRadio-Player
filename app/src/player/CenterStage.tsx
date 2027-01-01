@@ -198,6 +198,7 @@ export default function CenterStage({
             </Text>
             <Text className="font-body-medium text-ink" style={{ fontSize: 13 }} numberOfLines={1}>
               {nowPlaying?.artist || 'Unknown artist'}
+              {nowPlaying?.year ? `  ·  ${nowPlaying.year}` : ''}
             </Text>
           </View>
         </View>

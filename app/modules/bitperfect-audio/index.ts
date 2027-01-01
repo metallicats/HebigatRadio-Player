@@ -7,6 +7,7 @@ export interface LocalTrack {
   title: string;
   artist: string;
   album: string;
+  year?: string | null;
   durationMs: number;
   mimeType: string;
   size: number;
@@ -27,6 +28,7 @@ export interface BitPerfectStatus {
   state: 'idle' | 'loading' | 'playing' | 'paused' | 'error';
   uri: string | null;
   artworkUri: string | null;
+  year: string | null;
   positionMs: number;
   durationMs: number;
   sourceSampleRate: number;
@@ -129,6 +131,7 @@ export function getBitPerfectStatus(): BitPerfectStatus {
       state: 'idle',
       uri: null,
       artworkUri: null,
+      year: null,
       positionMs: 0,
       durationMs: 0,
       sourceSampleRate: 0,

@@ -35,6 +35,7 @@ internal data class PlaybackStatus(
     val state: String, // "idle" | "loading" | "playing" | "paused" | "error"
     val uri: String?,
     val artworkUri: String?,
+    val year: String?,
     val positionMs: Long,
     val durationMs: Long,
     val sourceSampleRate: Int,
@@ -80,6 +81,7 @@ internal class BitPerfectAudioEngine(
         state = "idle",
         uri = null,
         artworkUri = null,
+        year = null,
         positionMs = 0L,
         durationMs = 0L,
         sourceSampleRate = 0,
@@ -144,6 +146,7 @@ internal class BitPerfectAudioEngine(
                 state = "loading",
                 uri = uriString,
                 artworkUri = null,
+                year = null,
                 positionMs = 0L,
                 durationMs = 0L,
                 outputDeviceName = route.outputDeviceName,
@@ -190,6 +193,7 @@ internal class BitPerfectAudioEngine(
                 state = "idle",
                 uri = null,
                 artworkUri = null,
+                year = null,
                 positionMs = 0L,
                 durationMs = 0L,
                 sourceSampleRate = 0,
@@ -341,7 +345,7 @@ internal class BitPerfectAudioEngine(
             track = builtTrack
 
             val route = getAudioRouteInfo()
-            val extractedArtworkUri = extractEmbeddedArtwork(uriString, headers)
+            val (extractedArtworkUri, extractedYear) = extractEmbeddedInfo(uriString, headers)
             val nativeRateMatched = builtTrack.sampleRate == sourceRate
             val evidence = when {
                 isUsbRoute && (bitPerfectLocked || nativeRateMatched) -> "bit_perfect_usb"
@@ -355,6 +359,7 @@ internal class BitPerfectAudioEngine(
                     state = "playing",
                     uri = uriString,
                     artworkUri = extractedArtworkUri,
+                    year = extractedYear,
                     positionMs = 0L,
                     durationMs = durationUs / 1000L,
                     sourceSampleRate = sourceRate,
@@ -567,7 +572,7 @@ internal class BitPerfectAudioEngine(
         }
     }
 
-    private fun extractEmbeddedArtwork(uriString: String, headers: Map<String, String>): String? {
+    private fun extractEmbeddedInfo(uriString: String, headers: Map<String, String>): Pair<String?, String?> {
         val mmr = MediaMetadataRetriever()
         return try {
             when {
@@ -577,13 +582,22 @@ internal class BitPerfectAudioEngine(
                 uriString.startsWith("file://") -> mmr.setDataSource(Uri.parse(uriString).path ?: uriString)
                 else -> mmr.setDataSource(uriString)
             }
-            val pic = mmr.embeddedPicture ?: return null
-            if (pic.isEmpty()) return null
-            val outFile = File(appContext.cacheDir, "hebigat_cover_${uriString.hashCode()}.jpg")
-            FileOutputStream(outFile).use { it.write(pic) }
-            Uri.fromFile(outFile).toString()
+            val rawDate = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.trim()
+            val rawYear = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.trim()
+            val year = rawDate?.takeIf { it.isNotBlank() && it != "0" }
+                ?: rawYear?.takeIf { it.isNotBlank() && it != "0" }
+
+            val pic = mmr.embeddedPicture
+            val artUri = if (pic != null && pic.isNotEmpty()) {
+                val outFile = File(appContext.cacheDir, "hebigat_cover_${uriString.hashCode()}.jpg")
+                FileOutputStream(outFile).use { it.write(pic) }
+                Uri.fromFile(outFile).toString()
+            } else {
+                null
+            }
+            Pair(artUri, year)
         } catch (_: Exception) {
-            null
+            Pair(null, null)
         } finally {
             runCatching { mmr.release() }
         }

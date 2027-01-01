@@ -734,6 +734,7 @@ export default function RemoteDrawer({ tvActive = false }: { tvActive?: boolean 
                         </Text>
                         <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
                           {track.artist}
+                          {track.year ? ` • ${track.year}` : ''}
                           {track.formatLabel ? ` • ${track.formatLabel}` : ''}
                           {track.durationMs ? ` • ${formatDuration(track.durationMs)}` : ''}
                         </Text>

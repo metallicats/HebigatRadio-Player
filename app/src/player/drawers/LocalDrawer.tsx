@@ -152,6 +152,7 @@ export default function LocalDrawer({ tvActive = false }: { tvActive?: boolean }
       title: t.title,
       artist: t.artist,
       album: t.album,
+      year: t.year ?? undefined,
       uri: t.uri,
       artworkUrl: t.artworkUri ?? undefined,
       durationMs: t.durationMs,
@@ -587,7 +588,8 @@ export default function LocalDrawer({ tvActive = false }: { tvActive?: boolean }
                       {item.title}
                     </Text>
                     <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
-                      {item.artist} • {ext} {formatDuration(item.durationMs)}
+                      {item.artist}
+                      {item.year ? ` • ${item.year}` : ''} • {ext} {formatDuration(item.durationMs)}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>

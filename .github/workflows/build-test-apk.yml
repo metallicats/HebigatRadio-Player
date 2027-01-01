@@ -47,7 +47,7 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/upload-keystore.jks
 
-      - name: Build Signed Release AAB & APK
+      - name: Build Signed Release APK
         working-directory: app/android
         env:
           ANDROID_KEYSTORE_PATH: /tmp/upload-keystore.jks
@@ -56,20 +56,17 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew bundleRelease assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Prepare Release Artifacts
         run: |
           mkdir -p dist
-          cp app/android/app/build/outputs/bundle/release/app-release.aab dist/HebigatRadio-v1.1.0-vc30-playstore.aab
-          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.1.0-vc30-android.apk
+          cp app/android/app/build/outputs/apk/release/app-release.apk dist/HebigatRadio-v1.1.0-vc30-test.apk
           ls -lh dist/
 
-      - name: Upload Play Store AAB & APK
+      - name: Upload Test APK
         uses: actions/upload-artifact@v4
         with:
-          name: HebigatRadio-v1.1.0-vc30-playstore-release
-          path: |
-            dist/HebigatRadio-v1.1.0-vc30-playstore.aab
-            dist/HebigatRadio-v1.1.0-vc30-android.apk
+          name: HebigatRadio-LocalRemote-Test-APK
+          path: dist/HebigatRadio-v1.1.0-vc30-test.apk
           if-no-files-found: error
