@@ -292,6 +292,14 @@ export async function scanMusicAssistantServers(): Promise<DiscoveredMaServer[]>
   return nativeMod.scanMusicAssistantServers();
 }
 
+export function setKeepScreenOn(enabled: boolean): void {
+  try {
+    nativeMod?.setKeepScreenOn(enabled);
+  } catch {
+    // Ignore when native module is unavailable (e.g. web / iOS)
+  }
+}
+
 export function addPlaybackStateListener(
   listener: (status: BitPerfectStatus) => void,
 ): { remove: () => void } {

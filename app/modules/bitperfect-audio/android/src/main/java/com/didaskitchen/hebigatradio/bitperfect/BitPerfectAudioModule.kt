@@ -1,9 +1,12 @@
 package com.didaskitchen.hebigatradio.bitperfect
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.view.WindowManager
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -224,6 +227,26 @@ class BitPerfectAudioModule : Module() {
             val ctx = appContext.reactContext?.applicationContext
                 ?: throw IllegalStateException("Android context unavailable")
             MusicAssistantScanner.scanServers(ctx)
+        }
+
+        Function("setKeepScreenOn") { enabled: Boolean ->
+            val activity = appContext.currentActivity ?: return@Function
+            val pm = activity.packageManager
+            val isTv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                pm.hasSystemFeature("amazon.hardware.fire_tv") ||
+                (activity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+                    Configuration.UI_MODE_TYPE_TELEVISION
+            val shouldKeepOn = enabled || isTv
+            activity.runOnUiThread {
+                val win = activity.window ?: return@runOnUiThread
+                if (shouldKeepOn) {
+                    win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    win.decorView.keepScreenOn = true
+                } else {
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    win.decorView.keepScreenOn = false
+                }
+            }
         }
 
         OnDestroy {

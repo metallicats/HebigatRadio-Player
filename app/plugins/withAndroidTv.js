@@ -183,7 +183,7 @@ function withTvKeyEvents(config) {
     if (!contents.includes('import android.view.KeyEvent')) {
       contents = contents.replace(
         'import android.os.Bundle',
-        'import android.os.Bundle\nimport android.view.KeyEvent\nimport com.facebook.react.ReactApplication\nimport com.facebook.react.modules.core.DeviceEventManagerModule',
+        'import android.content.pm.PackageManager\nimport android.content.res.Configuration\nimport android.os.Bundle\nimport android.view.KeyEvent\nimport android.view.WindowManager\nimport com.facebook.react.ReactApplication\nimport com.facebook.react.modules.core.DeviceEventManagerModule',
       );
     }
 
@@ -199,6 +199,33 @@ function withTvKeyEvents(config) {
 
     if (!contents.includes('HebigatTvKey')) {
       const keyHandler = `
+  private fun isTvDevice(): Boolean {
+    val pm = packageManager
+    return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+      pm.hasSystemFeature("amazon.hardware.fire_tv") ||
+      (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+        Configuration.UI_MODE_TYPE_TELEVISION
+  }
+
+  private fun applyTvKeepScreenOn() {
+    if (isTvDevice()) {
+      window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      window?.decorView?.keepScreenOn = true
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    applyTvKeepScreenOn()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      applyTvKeepScreenOn()
+    }
+  }
+
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     val actionName = when (event.keyCode) {
       KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "PLAY_PAUSE"

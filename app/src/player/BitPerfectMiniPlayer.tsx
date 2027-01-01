@@ -38,6 +38,7 @@ import {
   type TrackLyricsData,
 } from '@/remote/syncedLyrics';
 import { useTheme } from '@/theme/ThemeContext';
+import { setKeepScreenOn } from '../../modules/bitperfect-audio';
 
 function formatMs(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
@@ -76,6 +77,16 @@ export default function BitPerfectMiniPlayer() {
   const lyricsScrollRef = useRef<ScrollView>(null);
 
   const liked = isTrackLiked(currentTrack);
+
+  // Keep the screen awake while playing Local/Remote music with synced lyrics on.
+  useEffect(() => {
+    if (showLyrics && status.state === 'playing') {
+      setKeepScreenOn(true);
+      return () => {
+        if (!Platform.isTV) setKeepScreenOn(false);
+      };
+    }
+  }, [showLyrics, status.state]);
 
   const handleRefreshRoute = async () => {
     if (Platform.OS === 'android') {

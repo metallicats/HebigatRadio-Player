@@ -70,6 +70,7 @@ import BackPanelDrawer from './drawers/BackPanelDrawer';
 import DlnaDrawer from './drawers/DlnaDrawer';
 import { useDlna } from '@/hooks/useDlna';
 import { stopBitPerfectPlayback } from '@/hooks/useBitPerfectPlayer';
+import { setKeepScreenOn } from '../../modules/bitperfect-audio';
 import BoothDrawer from './drawers/BoothDrawer';
 import FormatDrawer from './drawers/FormatDrawer';
 import LocalDrawer from './drawers/LocalDrawer';
@@ -319,6 +320,16 @@ export default function PlayerScreen() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const lyricsFit = windowHeight >= LYRICS_MIN_SCREEN_HEIGHT || (windowWidth > windowHeight && windowHeight >= 480);
   const lyricsPresent = showLyrics && lyricsFit && lyricsLinger;
+
+  // Keep the screen awake on TV (Fire TV Stick / Android TV) whenever the app
+  // is open, and on phones/tablets while playing music with lyrics displayed.
+  useEffect(() => {
+    const keepAwake = Platform.isTV || (tunedIn && lyricsPresent);
+    setKeepScreenOn(keepAwake);
+    return () => {
+      if (!Platform.isTV) setKeepScreenOn(false);
+    };
+  }, [tunedIn, lyricsPresent]);
 
   // Disarm on tune-out so the next listening session cannot inherit this timer.
   const sleep = useSleepTimer(stop);
